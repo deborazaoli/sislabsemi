@@ -246,7 +246,8 @@ router.post("/cadastro", async (req, res) => {
             nome,
             matricula,
             email,
-            tipoUsuario: "usuario"
+            tipoUsuario: "usuario",
+            foto: null
           }
 
         });
@@ -386,7 +387,8 @@ router.post("/login", (req, res) => {
       matricula,
       email,
       senha,
-      tipoUsuario
+      tipoUsuario,
+      foto
     FROM usuario
     WHERE email = ?
     LIMIT 1
@@ -467,7 +469,10 @@ router.post("/login", (req, res) => {
             usuario.email,
 
           tipoUsuario:
-            usuario.tipoUsuario
+            usuario.tipoUsuario,
+
+          foto:
+            usuario.foto || null
 
         }
 

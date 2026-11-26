@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 
@@ -38,6 +39,27 @@ export default function PerfilScreen({ navigation, route }) {
   const [novaMatricula, setNovaMatricula] = useState(usuario.matricula || "");
   const [salvandoDados, setSalvandoDados] = useState(false);
 
+  // Sincroniza os dados atualizados ao focar na tela
+  useFocusEffect(
+    useCallback(() => {
+      async function carregarSessaoAtualizada() {
+        try {
+          const sessaoSalva = await AsyncStorage.getItem(SESSAO_KEY);
+          if (sessaoSalva) {
+            const usuarioObj = JSON.parse(sessaoSalva);
+            setUsuario(usuarioObj);
+            if (usuarioObj.foto) {
+              setFoto(usuarioObj.foto);
+            }
+          }
+        } catch (error) {
+          console.log("Erro ao carregar sessão:", error);
+        }
+      }
+      carregarSessaoAtualizada();
+    }, [])
+  );
+
   // Função para alterar e persistir a foto de perfil (Local e Backend)
   const alterarFoto = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -48,7 +70,7 @@ export default function PerfilScreen({ navigation, route }) {
     }
 
     const resultado = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.8,
@@ -61,8 +83,8 @@ export default function PerfilScreen({ navigation, route }) {
       try {
         setCarregandoFoto(true);
 
-        // Envia a foto para o backend salvar no MySQL
-        const resposta = await fetch(`${API_URL}/usuarios/foto/${usuario.idUsuario}`, {
+        // Envia a foto para o backend salvar no MySQL usando a rota /auth/foto/:id
+        const resposta = await fetch(`${API_URL}/auth/foto/${usuario.idUsuario}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ foto: uriFoto })
@@ -98,7 +120,7 @@ export default function PerfilScreen({ navigation, route }) {
     try {
       setSalvandoDados(true);
 
-      const resposta = await fetch(`${API_URL}/usuarios/${usuario.idUsuario}`, {
+      const resposta = await fetch(`${API_URL}/auth/${usuario.idUsuario}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nome: novoNome.trim(), matricula: novaMatricula.trim() })
@@ -150,7 +172,7 @@ export default function PerfilScreen({ navigation, route }) {
     try {
       setSalvandoSenha(true);
 
-      const resposta = await fetch(`${API_URL}/usuarios/senha/${usuario.idUsuario}`, {
+      const resposta = await fetch(`${API_URL}/auth/senha/${usuario.idUsuario}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ senhaAtual, novaSenha })
