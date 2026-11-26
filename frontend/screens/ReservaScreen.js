@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, Pressable, StyleSheet, Image, Platform, ScrollView, KeyboardAvoidingView, Alert, Modal } from "react-native";
+import { View, Text, Pressable, StyleSheet, Image, Platform, ScrollView, KeyboardAvoidingView, Alert, Modal, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
@@ -60,6 +60,9 @@ export default function ReservaScreen({ navigation, route }) {
   const [recurso, setRecurso] = useState("");
   const [listaRecursos, setListaRecursos] = useState([]);
 
+  // Estado para busca rápida de recursos
+  const [busca, setBusca] = useState("");
+
   const [tipoAberto, setTipoAberto] = useState(false);
   const [recursoAberto, setRecursoAberto] = useState(false);
 
@@ -68,6 +71,10 @@ export default function ReservaScreen({ navigation, route }) {
   // Início e fim começam vazios para o usuário escolher
   const [horaInicio, setHoraInicio] = useState(null);
   const [horaFim, setHoraFim] = useState(null);
+
+  // Estados temporários para o usuário ajustar horas e minutos até confirmar (iOS)
+  const [tempHoraInicio, setTempHoraInicio] = useState(new Date());
+  const [tempHoraFim, setTempHoraFim] = useState(new Date());
 
   const [showDate, setShowDate] = useState(false);
   const [showInicio, setShowInicio] = useState(false);
@@ -78,9 +85,6 @@ export default function ReservaScreen({ navigation, route }) {
 
   const horariosSelecionados = () => !!horaInicio && !!horaFim;
 
-  /*
-   * Impede escolher tipo/recurso antes de selecionar os horários.
-   */
   const exigirHorarios = () => {
     if (!horariosSelecionados()) {
       mostrarErro(
@@ -94,10 +98,6 @@ export default function ReservaScreen({ navigation, route }) {
     return true;
   };
 
-  /*
-   * Mostra alerta se o intervalo for inválido (fim antes/igual ao início
-   * ou duração menor que 30 minutos). Retorna true se houver erro.
-   */
   const alertarIntervaloInvalido = (inicio, fim) => {
     if (!inicio || !fim) return false;
 
@@ -125,10 +125,6 @@ export default function ReservaScreen({ navigation, route }) {
     return false;
   };
 
-  /*
-   * Busca somente os recursos que estão disponíveis
-   * para o tipo, data e intervalo de horário selecionados.
-   */
   const buscarRecursosDisponiveis = async ({
     tipoSelecionado = tipo,
     dataSelecionada = data,
@@ -221,6 +217,7 @@ export default function ReservaScreen({ navigation, route }) {
   const selecionarTipo = (valor) => {
     setTipo(valor);
     setRecurso("");
+    setBusca("");
     setListaRecursos([]);
 
     setTipoAberto(false);
@@ -254,6 +251,14 @@ export default function ReservaScreen({ navigation, route }) {
 
     return encontrado?.nome || "Selecione o recurso";
   };
+
+  const recursosFiltrados = listaRecursos.filter((item) => {
+    return (
+      item.nome.toLowerCase().includes(busca.toLowerCase()) ||
+      (item.localizacao &&
+        item.localizacao.toLowerCase().includes(busca.toLowerCase()))
+    );
+  });
 
   const validarReserva = () => {
     if (!horariosSelecionados()) {
@@ -406,7 +411,6 @@ export default function ReservaScreen({ navigation, route }) {
         return;
       }
 
-      // Monta a lista com os detalhes da reserva recém-feita
       setReservaCriada({
         codigo: json.codigoReserva,
         tipo,
@@ -433,11 +437,16 @@ export default function ReservaScreen({ navigation, route }) {
   const limparSelecaoRecurso = () => {
     setRecurso("");
     setListaRecursos([]);
+    setBusca("");
     setRecursoAberto(false);
   };
 
+  // --- CONTROLES DE DATA ---
   const alterarData = (event, selectedDate) => {
-    setShowDate(false);
+    if (Platform.OS === "android") {
+      setShowDate(false);
+      if (event.type !== "set" || !selectedDate) return;
+    }
 
     if (selectedDate) {
       setData(selectedDate);
@@ -454,44 +463,77 @@ export default function ReservaScreen({ navigation, route }) {
     }
   };
 
-  const alterarHoraInicio = (event, selectedTime) => {
+  // --- CONTROLES DE HORA INÍCIO (Permite mudar hora e minuto até confirmar) ---
+  const abrirSeletorInicio = () => {
+    setTempHoraInicio(horaInicio || new Date());
+    setShowInicio(true);
+  };
+
+  const confirmarHoraInicio = (horaEscolhida) => {
     setShowInicio(false);
+    setHoraInicio(horaEscolhida);
+    limparSelecaoRecurso();
 
-    if (selectedTime) {
-      setHoraInicio(selectedTime);
-      limparSelecaoRecurso();
-
-      if (tipo && horaFim) {
-        buscarRecursosDisponiveis({
-          tipoSelecionado: tipo,
-          dataSelecionada: data,
-          inicioSelecionado: selectedTime,
-          fimSelecionado: horaFim
-        });
-      }
+    if (tipo && horaFim) {
+      buscarRecursosDisponiveis({
+        tipoSelecionado: tipo,
+        dataSelecionada: data,
+        inicioSelecionado: horaEscolhida,
+        fimSelecionado: horaFim
+      });
     }
   };
 
-  const alterarHoraFim = (event, selectedTime) => {
+  const aoMudarHoraInicio = (event, selectedTime) => {
+    if (Platform.OS === "android") {
+      // No Android, só fecha e salva quando clicar em OK ("set") ou Cancelar ("dismissed")
+      if (event.type === "set" && selectedTime) {
+        confirmarHoraInicio(selectedTime);
+      } else if (event.type === "dismissed") {
+        setShowInicio(false);
+      }
+    } else if (selectedTime) {
+      // No iOS, apenas atualiza o valor temporário enquanto gira a roleta
+      setTempHoraInicio(selectedTime);
+    }
+  };
+
+  // --- CONTROLES DE HORA FIM (Permite mudar hora e minuto até confirmar) ---
+  const abrirSeletorFim = () => {
+    setTempHoraFim(horaFim || horaInicio || new Date());
+    setShowFim(true);
+  };
+
+  const confirmarHoraFim = (horaEscolhida) => {
     setShowFim(false);
+    setHoraFim(horaEscolhida);
+    limparSelecaoRecurso();
 
-    if (selectedTime) {
-      setHoraFim(selectedTime);
-      limparSelecaoRecurso();
+    if (alertarIntervaloInvalido(horaInicio, horaEscolhida)) return;
 
-      if (alertarIntervaloInvalido(horaInicio, selectedTime)) return;
-
-      if (tipo && horaInicio) {
-        buscarRecursosDisponiveis({
-          tipoSelecionado: tipo,
-          dataSelecionada: data,
-          inicioSelecionado: horaInicio,
-          fimSelecionado: selectedTime
-        });
-      }
+    if (tipo && horaInicio) {
+      buscarRecursosDisponiveis({
+        tipoSelecionado: tipo,
+        dataSelecionada: data,
+        inicioSelecionado: horaInicio,
+        fimSelecionado: horaEscolhida
+      });
     }
   };
 
+  const aoMudarHoraFim = (event, selectedTime) => {
+    if (Platform.OS === "android") {
+      if (event.type === "set" && selectedTime) {
+        confirmarHoraFim(selectedTime);
+      } else if (event.type === "dismissed") {
+        setShowFim(false);
+      }
+    } else if (selectedTime) {
+      setTempHoraFim(selectedTime);
+    }
+  };
+
+  // --- CONTROLES WEB ---
   const dataWeb = formatDate(data);
   const horaInicioWeb = formatTimeCurto(horaInicio);
   const horaFimWeb = formatTimeCurto(horaFim);
@@ -654,7 +696,7 @@ export default function ReservaScreen({ navigation, route }) {
                 </Text>
               </Pressable>
 
-              {showDate && (
+              {showDate && Platform.OS === "android" && (
                 <DateTimePicker
                   value={data}
                   mode="date"
@@ -663,10 +705,35 @@ export default function ReservaScreen({ navigation, route }) {
                   onChange={alterarData}
                 />
               )}
+
+              {showDate && Platform.OS === "ios" && (
+                <Modal transparent animationType="fade" visible={showDate}>
+                  <View style={styles.pickerModalOverlay}>
+                    <View style={styles.pickerModalCard}>
+                      <Text style={styles.pickerModalTitle}>Selecione a Data</Text>
+                      <DateTimePicker
+                        value={data}
+                        mode="date"
+                        display="spinner"
+                        minimumDate={new Date()}
+                        onChange={alterarData}
+                        textColor="#333"
+                      />
+                      <Pressable
+                        style={styles.pickerConfirmBtn}
+                        onPress={() => setShowDate(false)}
+                      >
+                        <Text style={styles.pickerConfirmText}>Confirmar</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </Modal>
+              )}
             </>
           )}
 
           <View style={styles.horariosContainer}>
+            {/* HORÁRIO DE INÍCIO */}
             <View style={styles.horarioColuna}>
               <Text style={styles.label}>Início</Text>
 
@@ -683,7 +750,7 @@ export default function ReservaScreen({ navigation, route }) {
                 <>
                   <Pressable
                     style={styles.inputCompact}
-                    onPress={() => setShowInicio(true)}
+                    onPress={abrirSeletorInicio}
                   >
                     <Text
                       style={
@@ -696,18 +763,52 @@ export default function ReservaScreen({ navigation, route }) {
                     </Text>
                   </Pressable>
 
-                  {showInicio && (
+                  {showInicio && Platform.OS === "android" && (
                     <DateTimePicker
-                      value={horaInicio || new Date()}
+                      value={tempHoraInicio}
                       mode="time"
+                      is24Hour={true}
                       display="default"
-                      onChange={alterarHoraInicio}
+                      onChange={aoMudarHoraInicio}
                     />
+                  )}
+
+                  {showInicio && Platform.OS === "ios" && (
+                    <Modal transparent animationType="fade" visible={showInicio}>
+                      <View style={styles.pickerModalOverlay}>
+                        <View style={styles.pickerModalCard}>
+                          <Text style={styles.pickerModalTitle}>Horário de Início</Text>
+                          <DateTimePicker
+                            value={tempHoraInicio}
+                            mode="time"
+                            is24Hour={true}
+                            display="spinner"
+                            onChange={aoMudarHoraInicio}
+                            textColor="#333"
+                          />
+                          <View style={styles.pickerActions}>
+                            <Pressable
+                              style={styles.pickerCancelBtn}
+                              onPress={() => setShowInicio(false)}
+                            >
+                              <Text style={styles.pickerCancelText}>Cancelar</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.pickerConfirmBtn}
+                              onPress={() => confirmarHoraInicio(tempHoraInicio)}
+                            >
+                              <Text style={styles.pickerConfirmText}>Confirmar</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      </View>
+                    </Modal>
                   )}
                 </>
               )}
             </View>
 
+            {/* HORÁRIO DE FIM */}
             <View style={styles.horarioColuna}>
               <Text style={styles.label}>Fim</Text>
 
@@ -724,7 +825,7 @@ export default function ReservaScreen({ navigation, route }) {
                 <>
                   <Pressable
                     style={styles.inputCompact}
-                    onPress={() => setShowFim(true)}
+                    onPress={abrirSeletorFim}
                   >
                     <Text
                       style={
@@ -737,13 +838,46 @@ export default function ReservaScreen({ navigation, route }) {
                     </Text>
                   </Pressable>
 
-                  {showFim && (
+                  {showFim && Platform.OS === "android" && (
                     <DateTimePicker
-                      value={horaFim || new Date()}
+                      value={tempHoraFim}
                       mode="time"
+                      is24Hour={true}
                       display="default"
-                      onChange={alterarHoraFim}
+                      onChange={aoMudarHoraFim}
                     />
+                  )}
+
+                  {showFim && Platform.OS === "ios" && (
+                    <Modal transparent animationType="fade" visible={showFim}>
+                      <View style={styles.pickerModalOverlay}>
+                        <View style={styles.pickerModalCard}>
+                          <Text style={styles.pickerModalTitle}>Horário de Fim</Text>
+                          <DateTimePicker
+                            value={tempHoraFim}
+                            mode="time"
+                            is24Hour={true}
+                            display="spinner"
+                            onChange={aoMudarHoraFim}
+                            textColor="#333"
+                          />
+                          <View style={styles.pickerActions}>
+                            <Pressable
+                              style={styles.pickerCancelBtn}
+                              onPress={() => setShowFim(false)}
+                            >
+                              <Text style={styles.pickerCancelText}>Cancelar</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.pickerConfirmBtn}
+                              onPress={() => confirmarHoraFim(tempHoraFim)}
+                            >
+                              <Text style={styles.pickerConfirmText}>Confirmar</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      </View>
+                    </Modal>
                   )}
                 </>
               )}
@@ -819,8 +953,19 @@ export default function ReservaScreen({ navigation, route }) {
 
             {recursoAberto && (
               <View style={styles.dropdownList}>
-                {listaRecursos.length > 0 ? (
-                  listaRecursos.map((item) => (
+                {/* BARRA DE PESQUISA RÁPIDA DE RECURSOS */}
+                <View style={styles.buscaContainer}>
+                  <TextInput
+                    style={styles.inputBusca}
+                    placeholder="Pesquisar por nome ou local..."
+                    placeholderTextColor="#888"
+                    value={busca}
+                    onChangeText={setBusca}
+                  />
+                </View>
+
+                {recursosFiltrados.length > 0 ? (
+                  recursosFiltrados.map((item) => (
                     <Pressable
                       key={item.idRecurso}
                       style={styles.dropdownItem}
@@ -829,14 +974,14 @@ export default function ReservaScreen({ navigation, route }) {
                       }
                     >
                       <Text style={styles.dropdownItemText}>
-                        {item.nome}
+                        {item.nome} {item.localizacao ? `(${item.localizacao})` : ""}
                       </Text>
                     </Pressable>
                   ))
                 ) : (
                   <View style={styles.emptyItem}>
                     <Text style={styles.emptyText}>
-                      Nenhum recurso disponível.
+                      Nenhum recurso encontrado.
                     </Text>
                   </View>
                 )}
@@ -1054,24 +1199,44 @@ const styles = StyleSheet.create({
     shadowRadius: 4
   },
 
+  buscaContainer: {
+    padding: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#EEE",
+    backgroundColor: "#FAFAFA"
+  },
+
+  inputBusca: {
+    backgroundColor: "#FFF",
+    borderWidth: 1,
+    borderColor: "#CCC",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 38,
+    fontSize: 14,
+    color: "#333"
+  },
+
   dropdownItem: {
-    paddingVertical: 15,
+    paddingVertical: 14,
     paddingHorizontal: 15,
     borderBottomWidth: 1,
     borderBottomColor: "#EEE"
   },
 
   dropdownItemText: {
-    fontSize: 16,
+    fontSize: 15,
     color: "#333"
   },
 
   emptyItem: {
-    padding: 15
+    padding: 15,
+    alignItems: "center"
   },
 
   emptyText: {
-    color: "#777"
+    color: "#777",
+    fontSize: 14
   },
 
   button: {
@@ -1132,5 +1297,56 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "bold",
     color: "#333",
+  },
+
+  // Estilos para o Modal de Horário/Data no iOS
+  pickerModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 24,
+  },
+  pickerModalCard: {
+    backgroundColor: "#FFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+  },
+  pickerModalTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#007A33",
+    marginBottom: 10,
+  },
+  pickerActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 15,
+    width: "100%",
+  },
+  pickerCancelBtn: {
+    flex: 1,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E53935",
+    alignItems: "center",
+  },
+  pickerCancelText: {
+    color: "#E53935",
+    fontWeight: "bold",
+    fontSize: 15,
+  },
+  pickerConfirmBtn: {
+    flex: 1,
+    backgroundColor: "#007A33",
+    padding: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  pickerConfirmText: {
+    color: "#FFF",
+    fontWeight: "bold",
+    fontSize: 15,
   },
 });

@@ -43,6 +43,13 @@ const DIAS_SEMANA = [
   "Sáb"
 ];
 
+// Horários gerados de hora em hora das 07:00 às 22:00 para a grade diária
+const BLOCOS_HORARIOS = [
+  "07:00", "08:00", "09:00", "10:00", "11:00", "12:00",
+  "13:00", "14:00", "15:00", "16:00", "17:00", "18:00",
+  "19:00", "20:00", "21:00", "22:00"
+];
+
 export default function CalendarioScreen({ navigation }) {
 
   const [reservas, setReservas] = useState([]);
@@ -114,13 +121,11 @@ export default function CalendarioScreen({ navigation }) {
 
   const dias = useMemo(() => {
     const lista = [];
-
-    // Espaços antes do primeiro dia
+    
     for (let i = 0; i < primeiroDia; i++) {
       lista.push(null);
     }
 
-    // Dias do mês
     for (
       let dia = 1;
       dia <= quantidadeDias;
@@ -186,7 +191,6 @@ export default function CalendarioScreen({ navigation }) {
     const dataAtual =
       `${anoAtual}-${mesFormatado}-${diaFormatado}`;
 
-    // Mantém todas as reservas do dia (incluindo as que já passaram da data/hora)
     return reservas
       .filter(
         (reserva) =>
@@ -225,6 +229,19 @@ export default function CalendarioScreen({ navigation }) {
     }
 
     return String(hora).substring(0, 5);
+  }
+
+  // Associa a reserva exclusivamente ao bloco de hora correspondente à sua hora de início (ex: 18h para 18:22)
+  function reservasNoBlocoHorario(bloco) {
+    const [hBloco] = bloco.split(":").map(Number); 
+
+    return reservasSelecionadas.filter((reserva) => {
+      if (!reserva.horaRetirada) return false;
+
+      const [hIni] = formatarHora(reserva.horaRetirada).split(":").map(Number); 
+
+      return hIni === hBloco;
+    });
   }
 
   function abrirReservasDoDia(dia) {
@@ -287,9 +304,6 @@ export default function CalendarioScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
 
-      {/* ==================================================
-          HEADER
-      ================================================== */}
 
       <View style={styles.header}>
         <Pressable
@@ -309,19 +323,12 @@ export default function CalendarioScreen({ navigation }) {
         <View style={styles.espaco} />
       </View>
 
-      {/* ==================================================
-          CONTEÚDO
-      ================================================== */}
-
       <View style={styles.container}>
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
 
-          {/* ==================================================
-              CABEÇALHO DO MÊS
-          ================================================== */}
 
           <View style={styles.mesHeader}>
             <Pressable
@@ -348,9 +355,6 @@ export default function CalendarioScreen({ navigation }) {
             </Pressable>
           </View>
 
-          {/* ==================================================
-              BOTÃO HOJE
-          ================================================== */}
 
           <Pressable
             style={styles.botaoHoje}
@@ -361,9 +365,7 @@ export default function CalendarioScreen({ navigation }) {
             </Text>
           </Pressable>
 
-          {/* ==================================================
-              CALENDÁRIO
-          ================================================== */}
+          {/* CALENDÁRIO */}
 
           <View style={styles.calendario}>
 
@@ -478,9 +480,6 @@ export default function CalendarioScreen({ navigation }) {
 
           </View>
 
-          {/* ==================================================
-              LEGENDA
-          ================================================== */}
 
           <View style={styles.legenda}>
             <View style={styles.legendaItem}>
@@ -492,17 +491,12 @@ export default function CalendarioScreen({ navigation }) {
             </View>
 
             <Text style={styles.info}>
-              Toque em um dia com reservas para
-              visualizar os detalhes.
+              Toque em um dia com reservas para abrir a linha do tempo horária.
             </Text>
           </View>
 
         </ScrollView>
       </View>
-
-      {/* ==================================================
-          MODAL DE RESERVAS
-      ================================================== */}
 
       <Modal
         visible={modalVisivel}
@@ -518,7 +512,7 @@ export default function CalendarioScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitulo}>
-                  Reservas do dia
+                  Agenda do Dia
                 </Text>
 
                 <Text style={styles.modalData}>
@@ -538,89 +532,44 @@ export default function CalendarioScreen({ navigation }) {
               </Pressable>
             </View>
 
-            {/* QUANTIDADE */}
-
-            <View style={styles.totalReservas}>
-              <Text style={styles.totalNumero}>
-                {reservasSelecionadas.length}
-              </Text>
-
-              <Text style={styles.totalTexto}>
-                {reservasSelecionadas.length === 1
-                  ? "reserva encontrada"
-                  : "reservas encontradas"}
-              </Text>
-            </View>
-
-            {/* LISTA */}
 
             <ScrollView
               style={styles.listaModal}
               showsVerticalScrollIndicator={false}
             >
-              {reservasSelecionadas.map(
-                (reserva) => (
-                  <View
-                    key={reserva.idReserva}
-                    style={styles.reservaModal}
-                  >
-                    {/* RECURSO */}
+              {BLOCOS_HORARIOS.map((bloco) => {
+                const reservasNoBloco = reservasNoBlocoHorario(bloco);
+                const temOcupacao = reservasNoBloco.length > 0;
 
-                    <Text
-                      style={styles.recursoModal}
-                    >
-                      {reserva.nomeRecurso ||
-                        "Recurso não informado"}
-                    </Text>
+                return (
+                  <View key={bloco} style={styles.linhaHorario}>
+                    {/* HORA */}
+                    <View style={styles.blocoHoraContainer}>
+                      <Text style={styles.textoBlocoHora}>{bloco}</Text>
+                    </View>
 
-                    {/* HORÁRIO */}
-
-                    <Text
-                      style={styles.horarioModal}
-                    >
-                      {formatarHora(
-                        reserva.horaRetirada
+                    <View style={[styles.blocoConteudo, temOcupacao && styles.blocoOcupado]}>
+                      {temOcupacao ? (
+                        reservasNoBloco.map((res) => (
+                          <View key={res.idReserva} style={styles.cardReservaHorario}>
+                            <Text style={styles.recursoHorario}>
+                              {res.nomeRecurso || "Recurso"}
+                            </Text>
+                            <Text style={styles.tempoHorario}>
+                              {formatarHora(res.horaRetirada)} - {formatarHora(res.horaDevolucao)}
+                            </Text>
+                            <Text style={styles.responsavelHorario}>
+                              Resp: {res.responsavelNome || "Não informado"}
+                            </Text>
+                          </View>
+                        ))
+                      ) : (
+                        <Text style={styles.textoLivre}>Livre</Text>
                       )}
-                      {" - "}
-                      {formatarHora(
-                        reserva.horaDevolucao
-                      )}
-                    </Text>
-
-                    {/* RESPONSÁVEL */}
-
-                    <Text
-                      style={styles.responsavelModal}
-                    >
-                      Responsável:{" "}
-                      {reserva.responsavelNome ||
-                        "Não informado"}
-                    </Text>
-
-                    {/* MATRÍCULA */}
-
-                    {reserva.responsavelMatricula && (
-                      <Text
-                        style={styles.matriculaModal}
-                      >
-                        Matrícula:{" "}
-                        {reserva.responsavelMatricula}
-                      </Text>
-                    )}
-
-                    {/* CÓDIGO */}
-
-                    {reserva.codigoReserva && (
-                      <Text
-                        style={styles.codigoModal}
-                      >
-                        Código:{" "}
-                        {reserva.codigoReserva}
-                      </Text>
-                    )}
+                    </View>
                   </View>
-                )
-              )}
+                );
+              })}
             </ScrollView>
 
             {/* BOTÃO FECHAR */}
@@ -655,10 +604,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#CCFCE4",
   },
-
-  // ======================================================
-  // HEADER
-  // ======================================================
 
   header: {
     height: 60,
@@ -700,13 +645,11 @@ const styles = StyleSheet.create({
     width: 38,
   },
 
-  // CONTEÚDO
   content: {
     padding: 15,
     paddingBottom: 30,
   },
 
-  // MÊS
   mesHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -823,7 +766,6 @@ const styles = StyleSheet.create({
     color: "#FFF",
   },
 
-  // CONTADOR DE RESERVAS
   contadorReservas: {
     alignItems: "center",
     justifyContent: "center",
@@ -906,7 +848,7 @@ const styles = StyleSheet.create({
 
   modal: {
     width: "100%",
-    maxWidth: 500,
+    maxWidth: 550,
     maxHeight: "85%",
     backgroundColor: "#FFF",
     borderRadius: 18,
@@ -947,70 +889,81 @@ const styles = StyleSheet.create({
     lineHeight: 29,
   },
 
-  totalReservas: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F0FFF6",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 12,
-  },
-
-  totalNumero: {
-    fontSize: 22,
-    fontWeight: "bold",
-    color: "#007A33",
-    marginRight: 7,
-  },
-
-  totalTexto: {
-    fontSize: 14,
-    color: "#444",
-  },
-
   listaModal: {
-    marginBottom: 12,
+    marginBottom: 15,
+    borderTopWidth: 1,
+    borderTopColor: "#EAEAEA",
   },
 
-  reservaModal: {
-    backgroundColor: "#F7FFFA",
+  // ESTILOS DA GRADE HORÁRIA (LINHA DO TEMPO)
+  linhaHorario: {
+    flexDirection: "row",
+    minHeight: 65,
+    borderBottomWidth: 1,
+    borderBottomColor: "#EAEAEA",
+    alignItems: "stretch",
+  },
+
+  blocoHoraContainer: {
+    width: 65,
+    justifyContent: "flex-start",
+    paddingTop: 8,
+    alignItems: "center",
+    borderRightWidth: 1,
+    borderRightColor: "#EAEAEA",
+    backgroundColor: "#FAFAFA",
+  },
+
+  textoBlocoHora: {
+    fontSize: 13,
+    fontWeight: "bold",
+    color: "#666",
+  },
+
+  blocoConteudo: {
+    flex: 1,
+    padding: 6,
+    justifyContent: "center",
+    backgroundColor: "#FFF",
+  },
+
+  blocoOcupado: {
+    backgroundColor: "#F0FFF6",
+  },
+
+  cardReservaHorario: {
+    backgroundColor: "#CCFCE4",
     borderLeftWidth: 4,
     borderLeftColor: "#007A33",
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 10,
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 4,
   },
 
-  recursoModal: {
-    fontSize: 16,
+  recursoHorario: {
+    fontSize: 14,
     fontWeight: "bold",
     color: "#00652A",
-    marginBottom: 5,
   },
 
-  horarioModal: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#222",
-    marginBottom: 7,
-  },
-
-  responsavelModal: {
-    fontSize: 13,
-    color: "#555",
-    marginBottom: 3,
-  },
-
-  matriculaModal: {
-    fontSize: 13,
-    color: "#555",
-    marginBottom: 3,
-  },
-
-  codigoModal: {
+  tempoHorario: {
     fontSize: 12,
-    color: "#777",
-    marginTop: 3,
+    fontWeight: "600",
+    color: "#333",
+    marginTop: 2,
+  },
+
+  responsavelHorario: {
+    fontSize: 11,
+    color: "#555",
+    marginTop: 2,
+  },
+
+  textoLivre: {
+    fontSize: 12,
+    color: "#AAA",
+    fontStyle: "italic",
+    marginLeft: 6,
   },
 
   botaoFecharModal: {

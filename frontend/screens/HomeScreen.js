@@ -33,7 +33,6 @@ export default function HomeScreen({ navigation, route }) {
   const [carregandoReservas, setCarregandoReservas] =
     useState(true);
 
-  // Estado para controlar o modal de aviso das reservas de hoje
   const [modalAvisoVisivel, setModalAvisoVisivel] = useState(false);
 
   const isSmallScreen = width < 600;
@@ -45,7 +44,6 @@ export default function HomeScreen({ navigation, route }) {
 
   const cardHeight = isSmallScreen ? 190 : 220;
 
-  // BUSCAR RESERVAS DO USUÁRIO
   const buscarReservas = async () => {
     if (!usuario?.idUsuario) {
       setReservas([]);
@@ -146,7 +144,6 @@ export default function HomeScreen({ navigation, route }) {
     return `${partes[2]}/${partes[1]}/${partes[0]}`;
   };
 
-  // FORMATAR HORÁRIO CORRIGIDO
   const formatarHorario = (
     horaRetirada,
     horaDevolucao
@@ -402,10 +399,6 @@ export default function HomeScreen({ navigation, route }) {
 
           </View>
 
-          {/* ==================================================
-              RESERVAS DE HOJE (CLICÁVEL PARA VER AVISO/DETALHES)
-          ================================================== */}
-
           <Pressable 
             style={styles.todayBox}
             onPress={() => {
@@ -417,7 +410,7 @@ export default function HomeScreen({ navigation, route }) {
 
             <View style={{ flex: 1 }}>
               <Text style={styles.todayTitle}>
-                Reservas de hoje 🔔
+                Reservas de hoje
               </Text>
 
               <Text style={styles.todaySubtitle}>

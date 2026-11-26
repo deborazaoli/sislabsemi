@@ -26,20 +26,17 @@ export default function PerfilScreen({ navigation, route }) {
   const [foto, setFoto] = useState(usuario.foto || null);
   const [carregandoFoto, setCarregandoFoto] = useState(false);
 
-  // Estados do Modal de Senha
   const [modalSenhaVisivel, setModalSenhaVisivel] = useState(false);
   const [senhaAtual, setSenhaAtual] = useState("");
   const [novaSenha, setNovaSenha] = useState("");
   const [confirmarSenha, setConfirmarSenha] = useState("");
   const [salvandoSenha, setSalvandoSenha] = useState(false);
 
-  // Estados do Modal de Edição de Dados (Nome / Matrícula)
   const [modalEditarVisivel, setModalEditarVisivel] = useState(false);
   const [novoNome, setNovoNome] = useState(usuario.nome || "");
   const [novaMatricula, setNovaMatricula] = useState(usuario.matricula || "");
   const [salvandoDados, setSalvandoDados] = useState(false);
 
-  // Sincroniza os dados atualizados ao focar na tela
   useFocusEffect(
     useCallback(() => {
       async function carregarSessaoAtualizada() {
@@ -47,9 +44,12 @@ export default function PerfilScreen({ navigation, route }) {
           const sessaoSalva = await AsyncStorage.getItem(SESSAO_KEY);
           if (sessaoSalva) {
             const usuarioObj = JSON.parse(sessaoSalva);
-            setUsuario(usuarioObj);
-            if (usuarioObj.foto) {
-              setFoto(usuarioObj.foto);
+            // Garante que só atualiza se for o mesmo idUsuario logado no momento
+            if (usuarioObj.idUsuario === usuario.idUsuario) {
+              setUsuario(usuarioObj);
+              if (usuarioObj.foto) {
+                setFoto(usuarioObj.foto);
+              }
             }
           }
         } catch (error) {
@@ -57,33 +57,23 @@ export default function PerfilScreen({ navigation, route }) {
         }
       }
       carregarSessaoAtualizada();
-    }, [])
+    }, [usuario.idUsuario])
   );
 
-  // Função para alterar e persistir a foto de perfil (Local e Backend)
   const alterarFoto = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
-    if (status !== "granted") {
-      Alert.alert("Permissão negada", "Precisamos de acesso à galeria para alterar a foto.");
-      return;
-    }
+    try {
+      const resultado = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
 
-    const resultado = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
-
-    if (!resultado.canceled) {
-      const uriFoto = resultado.assets[0].uri;
-      setFoto(uriFoto);
-
-      try {
+      if (!resultado.canceled) {
+        const uriFoto = resultado.assets[0].uri;
+        setFoto(uriFoto);
         setCarregandoFoto(true);
 
-        // Envia a foto para o backend salvar no MySQL usando a rota /auth/foto/:id
         const resposta = await fetch(`${API_URL}/auth/foto/${usuario.idUsuario}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -96,21 +86,20 @@ export default function PerfilScreen({ navigation, route }) {
           throw new Error(json.message || "Erro ao salvar foto no servidor.");
         }
 
-        // Atualiza o estado local e o AsyncStorage com a nova foto
+        // Atualiza o estado local e o AsyncStorage com a nova foto vinculada ao usuário correto
         const usuarioAtualizado = { ...usuario, foto: uriFoto };
         setUsuario(usuarioAtualizado);
         await AsyncStorage.setItem(SESSAO_KEY, JSON.stringify(usuarioAtualizado));
 
-      } catch (error) {
-        console.log("Erro ao salvar foto:", error);
-        Alert.alert("Aviso", "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor.");
-      } finally {
-        setCarregandoFoto(false);
       }
+    } catch (error) {
+      console.log("Erro ao alterar foto:", error);
+      Alert.alert("Aviso", "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor.");
+    } finally {
+      setCarregandoFoto(false);
     }
   };
 
-  // Função para salvar novos dados cadastrais (Nome / Matrícula)
   const salvarDadosPessoais = async () => {
     if (!novoNome.trim()) {
       Alert.alert("Atenção", "O nome não pode ficar vazio.");
@@ -132,7 +121,6 @@ export default function PerfilScreen({ navigation, route }) {
         throw new Error(json.message || "Erro ao atualizar dados.");
       }
 
-      // Atualiza dados locais e sessão
       const usuarioAtualizado = {
         ...usuario,
         nome: novoNome.trim(),
@@ -152,7 +140,6 @@ export default function PerfilScreen({ navigation, route }) {
     }
   };
 
-  // Função para salvar nova senha
   const salvarNovaSenha = async () => {
     if (!senhaAtual || !novaSenha || !confirmarSenha) {
       Alert.alert("Atenção", "Preencha todos os campos de senha.");
@@ -197,7 +184,6 @@ export default function PerfilScreen({ navigation, route }) {
     }
   };
 
-  // Função de Logout
   const sair = async () => {
     Alert.alert(
       "Fazer Logout",
@@ -227,7 +213,6 @@ export default function PerfilScreen({ navigation, route }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
 
-      {/* HEADER PADRONIZADO */}
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -244,10 +229,8 @@ export default function PerfilScreen({ navigation, route }) {
         <View style={styles.espaco} />
       </View>
 
-      {/* CONTEÚDO */}
       <ScrollView contentContainerStyle={styles.conteudo} showsVerticalScrollIndicator={false}>
 
-        {/* FOTO DE PERFIL */}
         <View style={styles.fotoContainer}>
           <Pressable onPress={alterarFoto} style={styles.avatarWrapper} disabled={carregandoFoto}>
             {carregandoFoto ? (
@@ -301,7 +284,6 @@ export default function PerfilScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* BOTÃO EDITAR DADOS PESSOAIS */}
         <Pressable
           style={styles.btnEditarPerfil}
           onPress={() => {
@@ -331,7 +313,6 @@ export default function PerfilScreen({ navigation, route }) {
 
       </ScrollView>
 
-      {/* MODAL DE EDITAR INFORMAÇÕES PESSOAIS */}
       <Modal
         visible={modalEditarVisivel}
         transparent

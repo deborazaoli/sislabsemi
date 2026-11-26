@@ -98,7 +98,6 @@ export default function ProblemasAdminScreen({ navigation }) {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <View style={styles.container}>
 
-        {/* HEADER PADRONIZADO */}
         <View style={styles.header}>
           <Pressable
             onPress={() => navigation.goBack()}
@@ -115,11 +114,8 @@ export default function ProblemasAdminScreen({ navigation }) {
           <View style={styles.headerSpace} />
         </View>
 
-        {/* CONTEÚDO */}
         <View style={styles.content}>
-          <Text style={styles.subtitulo}>
-            Acompanhe os problemas relatados pelos usuários e atualize o status de manutenção.
-          </Text>
+          
 
           {carregando ? (
             <View style={styles.loadingContainer}>
@@ -159,9 +155,14 @@ export default function ProblemasAdminScreen({ navigation }) {
 
                     <Text style={styles.cardDescricao}>{item.descricao}</Text>
 
+                  
                     <View style={styles.cardFooter}>
-                      <Text style={styles.cardInfo}>Relatado por: <Text style={styles.bold}>{item.responsavelNome}</Text></Text>
-                      <Text style={styles.cardData}>{formatarData(item.dataRelato)}</Text>
+                      <Text style={styles.cardInfo}>
+                        Relatado por: <Text style={styles.bold}>{item.responsavelNome || "Usuário"}</Text>
+                      </Text>
+                      <Text style={styles.cardData}>
+                         {formatarData(item.dataRelato)}
+                      </Text>
                     </View>
                   </Pressable>
                 );
@@ -170,7 +171,6 @@ export default function ProblemasAdminScreen({ navigation }) {
           )}
         </View>
 
-        {/* MODAL PARA ALTERAR STATUS */}
         <Modal
           visible={modalVisivel}
           transparent={true}
@@ -223,8 +223,16 @@ export default function ProblemasAdminScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#FFFFFF" },
-  container: { flex: 1, backgroundColor: "#CCFCE4" },
+  safeArea: { 
+    flex: 1, 
+    backgroundColor: "#FFFFFF" 
+  },
+
+  container: { 
+    flex: 1, 
+    backgroundColor: "#CCFCE4" 
+  },
+
   header: {
     height: 60,
     backgroundColor: "#FFF",
@@ -238,22 +246,72 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     shadowRadius: 2,
   },
-  backButton: { width: 38, height: 38, justifyContent: "center", alignItems: "flex-start", zIndex: 2 },
-  backIcon: { width: 28, height: 28, resizeMode: "contain" },
-  tituloHeader: { fontSize: 22, fontWeight: "900", letterSpacing: 1, color: "#007A33", textAlign: "center" },
-  headerSpace: { width: 38 },
-  content: { flex: 1, padding: 20 },
-  subtitulo: { fontSize: 14, color: "#555", marginBottom: 15 },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  loadingText: { marginTop: 10, color: "#007A33", fontWeight: "600" },
-  emptyContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  emptyText: { color: "#666", fontSize: 15 },
-  listContainer: { paddingBottom: 20 },
+
+  backButton: { 
+    width: 38, 
+    height: 38, 
+    justifyContent: "center", 
+    alignItems: "flex-start", 
+    zIndex: 2 
+  },
+
+  backIcon: { 
+    width: 28, 
+    height: 28, 
+    resizeMode: "contain" 
+  },
+
+  tituloHeader: { 
+    fontSize: 22, 
+    fontWeight: "900", 
+    letterSpacing: 1, 
+    color: "#007A33", 
+    textAlign: "center" 
+  },
+
+  headerSpace: { 
+    width: 38 
+  },
+
+  content: { 
+    flex: 1, 
+    padding: 20 
+  },
+
+  subtitulo: { 
+    fontSize: 14, 
+    color: "#555", 
+    marginBottom: 15 
+  },
+  loadingContainer: { 
+    flex: 1, 
+    justifyContent: "center", 
+    alignItems: "center" 
+  },
+
+  loadingText: { 
+    marginTop: 10, 
+    color: "#007A33", 
+    fontWeight: "600" 
+  },
+
+  emptyContainer: { 
+    flex: 1, 
+    justifyContent: "center", 
+    alignItems: "center" 
+  },
+
+  emptyText: { 
+    color: "#666", 
+    fontSize: 15 },
+    listContainer: { paddingBottom: 20 
+  },
+
   card: {
     backgroundColor: "#FFF",
     borderRadius: 12,
     padding: 16,
-    marginBottom: 12,
+    marginBottom: 14,
     elevation: 2,
     shadowColor: "#000",
     shadowOpacity: 0.08,
@@ -261,16 +319,21 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
   },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  cardLocal: { fontSize: 16, fontWeight: "bold", color: "#007A33" },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  badgeText: { fontSize: 12, fontWeight: "bold" },
+  cardLocal: { fontSize: 15, fontWeight: "bold", color: "#007A33", flex: 1, marginRight: 8 },
+  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  badgeText: { fontSize: 11, fontWeight: "bold" },
   cardDescricao: { fontSize: 14, color: "#333", marginBottom: 12, lineHeight: 20 },
-  cardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: "#eee", paddingTop: 8 },
-  cardInfo: { fontSize: 12, color: "#666" },
-  cardData: { fontSize: 12, color: "#888" },
-  bold: { fontWeight: "bold", color: "#444" },
+  
+  cardFooter: { 
+    borderTopWidth: 1, 
+    borderTopColor: "#EEE", 
+    paddingTop: 10,
+    gap: 4
+  },
+  cardInfo: { fontSize: 12, color: "#555" },
+  cardData: { fontSize: 12, color: "#777" },
+  bold: { fontWeight: "bold", color: "#222" },
 
-  // Estilos do Modal
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 20 },
   modalContent: { backgroundColor: "#FFF", borderRadius: 20, width: "100%", maxWidth: 350, padding: 20, alignItems: "center", elevation: 5 },
   modalTitulo: { fontSize: 18, fontWeight: "bold", color: "#007A33", marginBottom: 5 },
