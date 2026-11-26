@@ -14,6 +14,7 @@ app.use("/problemas", problemaRoutes);
 app.use("/recursos", recursoRoutes);
 app.use("/reservas", reservaRoutes);
 app.use("/auth", authRoutes);
+app.use("/usuarios", authRoutes);
 
 app.get("/", (req, res) => {
   res.json({
