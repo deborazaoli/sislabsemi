@@ -8,7 +8,9 @@ import {
   Image,
   useWindowDimensions,
   ScrollView,
-  ActivityIndicator
+  ActivityIndicator,
+  Modal,
+  FlatList
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -30,6 +32,9 @@ export default function HomeScreen({ navigation, route }) {
   const [reservas, setReservas] = useState([]);
   const [carregandoReservas, setCarregandoReservas] =
     useState(true);
+
+  // Estado para controlar o modal de aviso das reservas de hoje
+  const [modalAvisoVisivel, setModalAvisoVisivel] = useState(false);
 
   const isSmallScreen = width < 600;
   const isVerySmallScreen = width < 380;
@@ -398,18 +403,27 @@ export default function HomeScreen({ navigation, route }) {
           </View>
 
           {/* ==================================================
-              RESERVAS DE HOJE
+              RESERVAS DE HOJE (CLICÁVEL PARA VER AVISO/DETALHES)
           ================================================== */}
 
-          <View style={styles.todayBox}>
+          <Pressable 
+            style={styles.todayBox}
+            onPress={() => {
+              if (quantidadeReservasHoje > 0) {
+                setModalAvisoVisivel(true);
+              }
+            }}
+          >
 
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.todayTitle}>
-                Reservas de hoje
+                Reservas de hoje 🔔
               </Text>
 
               <Text style={styles.todaySubtitle}>
-                Reservas ativas para hoje
+                {quantidadeReservasHoje > 0 
+                  ? "Toque para ver os horários agendados" 
+                  : "Nenhuma reserva ativa para hoje"}
               </Text>
             </View>
 
@@ -428,7 +442,7 @@ export default function HomeScreen({ navigation, route }) {
 
             </View>
 
-          </View>
+          </Pressable>
 
           {/* ==================================================
               RESERVAS RECENTES
@@ -523,6 +537,50 @@ export default function HomeScreen({ navigation, route }) {
           </View>
 
         </ScrollView>
+
+        {/* MODAL DE AVISO / LEMBRETE DAS RESERVAS DE HOJE */}
+        <Modal
+          visible={modalAvisoVisivel}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setModalAvisoVisivel(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitulo}>Lembrete de Hoje ⏰</Text>
+                <Pressable onPress={() => setModalAvisoVisivel(false)}>
+                  <Text style={styles.modalFechar}>✕</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.modalSub}>
+                Você tem {quantidadeReservasHoje} {quantidadeReservasHoje === 1 ? "reserva programada" : "reservas programadas"} para hoje:
+              </Text>
+
+              <FlatList
+                data={reservasHoje}
+                keyExtractor={(item) => String(item.idReserva)}
+                renderItem={({ item }) => (
+                  <View style={styles.modalItemReserva}>
+                    <Text style={styles.modalRecursoNome}>📌 {item.nomeRecurso}</Text>
+                    <Text style={styles.modalHorarioTexto}>
+                      Horário: {formatarHorario(item.horaRetirada, item.horaDevolucao)}
+                    </Text>
+                    <Text style={styles.modalCodigo}>Código: {item.codigoReserva}</Text>
+                  </View>
+                )}
+              />
+
+              <Pressable
+                style={styles.modalBotaoFechar}
+                onPress={() => setModalAvisoVisivel(false)}
+              >
+                <Text style={styles.modalBotaoTexto}>Entendido</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
 
       </View>
     </SafeAreaView>
@@ -770,4 +828,80 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
+  // ESTILOS DO MODAL DE AVISO
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20
+  },
+  modalContent: {
+    backgroundColor: "#FFF",
+    borderRadius: 20,
+    width: "100%",
+    maxHeight: "70%",
+    padding: 20,
+    elevation: 5
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#eee",
+    paddingBottom: 10
+  },
+  modalTitulo: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#007A33"
+  },
+  modalFechar: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#666",
+    paddingHorizontal: 5
+  },
+  modalSub: {
+    fontSize: 14,
+    color: "#555",
+    marginBottom: 15
+  },
+  modalItemReserva: {
+    backgroundColor: "#F4FCF7",
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#D5EEE3"
+  },
+  modalRecursoNome: {
+    fontSize: 15,
+    fontWeight: "bold",
+    color: "#007A33",
+    marginBottom: 4
+  },
+  modalHorarioTexto: {
+    fontSize: 13,
+    color: "#333",
+    marginBottom: 2
+  },
+  modalCodigo: {
+    fontSize: 12,
+    color: "#666"
+  },
+  modalBotaoFechar: {
+    backgroundColor: "#007A33",
+    borderRadius: 15,
+    padding: 14,
+    alignItems: "center",
+    marginTop: 15
+  },
+  modalBotaoTexto: {
+    color: "#FFF",
+    fontSize: 15,
+    fontWeight: "bold"
+  }
 });

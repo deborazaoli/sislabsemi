@@ -22,9 +22,8 @@ import API_URL from "../services/api";
 export default function PerfilScreen({ navigation, route }) {
   const [usuario, setUsuario] = useState(route?.params?.usuario || {});
 
-  // Estados gerais
   const [foto, setFoto] = useState(usuario.foto || null);
-  const [carregando, setCarregando] = useState(false);
+  const [carregandoFoto, setCarregandoFoto] = useState(false);
 
   // Estados do Modal de Senha
   const [modalSenhaVisivel, setModalSenhaVisivel] = useState(false);
@@ -39,7 +38,7 @@ export default function PerfilScreen({ navigation, route }) {
   const [novaMatricula, setNovaMatricula] = useState(usuario.matricula || "");
   const [salvandoDados, setSalvandoDados] = useState(false);
 
-  // Função para alterar e persistir a foto de perfil
+  // Função para alterar e persistir a foto de perfil (Local e Backend)
   const alterarFoto = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     
@@ -59,13 +58,32 @@ export default function PerfilScreen({ navigation, route }) {
       const uriFoto = resultado.assets[0].uri;
       setFoto(uriFoto);
 
-      // Atualiza o estado local e o AsyncStorage com a nova foto
       try {
+        setCarregandoFoto(true);
+
+        // Envia a foto para o backend salvar no MySQL
+        const resposta = await fetch(`${API_URL}/usuarios/foto/${usuario.idUsuario}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ foto: uriFoto })
+        });
+
+        const json = await resposta.json();
+
+        if (!resposta.ok) {
+          throw new Error(json.message || "Erro ao salvar foto no servidor.");
+        }
+
+        // Atualiza o estado local e o AsyncStorage com a nova foto
         const usuarioAtualizado = { ...usuario, foto: uriFoto };
         setUsuario(usuarioAtualizado);
         await AsyncStorage.setItem(SESSAO_KEY, JSON.stringify(usuarioAtualizado));
+
       } catch (error) {
-        console.log("Erro ao salvar foto no armazenamento local:", error);
+        console.log("Erro ao salvar foto:", error);
+        Alert.alert("Aviso", "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor.");
+      } finally {
+        setCarregandoFoto(false);
       }
     }
   };
@@ -209,8 +227,12 @@ export default function PerfilScreen({ navigation, route }) {
 
         {/* FOTO DE PERFIL */}
         <View style={styles.fotoContainer}>
-          <Pressable onPress={alterarFoto} style={styles.avatarWrapper}>
-            {foto ? (
+          <Pressable onPress={alterarFoto} style={styles.avatarWrapper} disabled={carregandoFoto}>
+            {carregandoFoto ? (
+              <View style={[styles.avatarPlaceholder, { opacity: 0.8 }]}>
+                <ActivityIndicator color="#FFF" size="small" />
+              </View>
+            ) : foto ? (
               <Image source={{ uri: foto }} style={styles.avatar} />
             ) : (
               <View style={styles.avatarPlaceholder}>

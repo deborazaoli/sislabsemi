@@ -308,8 +308,58 @@ router.put("/:id", (req, res) => {
   });
 });
 
-// LOGIN DE USUÁRIO
+// ALTERAR SENHA DO USUÁRIO
+router.put("/senha/:id", (req, res) => {
+  const { senhaAtual, novaSenha } = req.body;
+  const idUsuario = req.params.id;
 
+  if (!senhaAtual || !novaSenha) {
+    return res.status(400).json({ message: "Informe a senha atual e a nova senha." });
+  }
+
+  const sqlBusca = "SELECT senha FROM usuario WHERE idUsuario = ?";
+  db.query(sqlBusca, [idUsuario], (err, results) => {
+    if (err || results.length === 0) {
+      return res.status(404).json({ message: "Usuário não encontrado." });
+    }
+
+    const usuario = results[0];
+
+    // Valida se a senha atual confere
+    if (usuario.senha !== senhaAtual) {
+      return res.status(401).json({ message: "A senha atual está incorreta." });
+    }
+
+    const sqlUpdate = "UPDATE usuario SET senha = ? WHERE idUsuario = ?";
+    db.query(sqlUpdate, [novaSenha, idUsuario], (errUpdate) => {
+      if (errUpdate) {
+        console.log("Erro ao atualizar senha:", errUpdate);
+        return res.status(500).json({ message: "Erro ao atualizar a senha no servidor." });
+      }
+
+      res.json({ ok: true, message: "Senha alterada com sucesso!" });
+    });
+  });
+});
+
+// ATUALIZAR FOTO DE PERFIL
+router.put("/foto/:id", (req, res) => {
+  const { foto } = req.body;
+  const idUsuario = req.params.id;
+
+  const sql = "UPDATE usuario SET foto = ? WHERE idUsuario = ?";
+  db.query(sql, [foto || null, idUsuario], (err, result) => {
+    if (err) {
+      console.log("Erro ao atualizar foto:", err);
+      return res.status(500).json({ message: "Erro ao atualizar foto de perfil." });
+    }
+
+    res.json({ ok: true, message: "Foto atualizada com sucesso!" });
+  });
+});
+
+
+// LOGIN DE USUÁRIO
 router.post("/login", (req, res) => {
 
   const {
