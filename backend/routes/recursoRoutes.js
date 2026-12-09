@@ -302,5 +302,41 @@ router.put("/:id", (req, res) => {
   );
 });
 
+// ATUALIZAR STATUS DO RECURSO (disponivel / manutencao / indisponivel)
+router.put("/:id/status", (req, res) => {
+  const { statusRecurso } = req.body;
+  const permitidos = ["disponivel", "manutencao", "indisponivel"];
+
+  if (!permitidos.includes(statusRecurso)) {
+    return res.status(400).json({
+      message: "Status de recurso inválido."
+    });
+  }
+
+  db.query(
+    "UPDATE recurso SET statusRecurso = ? WHERE idRecurso = ?",
+    [statusRecurso, req.params.id],
+    (err, resultado) => {
+      if (err) {
+        console.log("Erro ao atualizar status do recurso:", err);
+        return res.status(500).json({
+          message: "Erro ao atualizar status do recurso."
+        });
+      }
+
+      if (resultado.affectedRows === 0) {
+        return res.status(404).json({
+          message: "Recurso não encontrado."
+        });
+      }
+
+      res.json({
+        ok: true,
+        message: "Status do recurso atualizado com sucesso!",
+        statusRecurso
+      });
+    }
+  );
+});
 
 module.exports = router;
