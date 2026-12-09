@@ -4,7 +4,7 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  Alert,
+  Platform,
   Image,
   TextInput,
   Modal,
@@ -37,16 +37,25 @@ export default function PerfilScreen({ navigation, route }) {
   const [novaMatricula, setNovaMatricula] = useState(usuario.matricula || "");
   const [salvandoDados, setSalvandoDados] = useState(false);
 
+  const [modalLogoutVisivel, setModalLogoutVisivel] = useState(false);
+  const [aviso, setAviso] = useState(null);
+
+  const mostrarAviso = (titulo, mensagem) => {
+    setAviso({ titulo, mensagem });
+  };
+
   useFocusEffect(
     useCallback(() => {
       async function carregarSessaoAtualizada() {
         try {
           const sessaoSalva = await AsyncStorage.getItem(SESSAO_KEY);
+
           if (sessaoSalva) {
             const usuarioObj = JSON.parse(sessaoSalva);
-            // Garante que só atualiza se for o mesmo idUsuario logado no momento
+
             if (usuarioObj.idUsuario === usuario.idUsuario) {
               setUsuario(usuarioObj);
+
               if (usuarioObj.foto) {
                 setFoto(usuarioObj.foto);
               }
@@ -56,6 +65,7 @@ export default function PerfilScreen({ navigation, route }) {
           console.log("Erro ao carregar sessão:", error);
         }
       }
+
       carregarSessaoAtualizada();
     }, [usuario.idUsuario])
   );
@@ -63,7 +73,7 @@ export default function PerfilScreen({ navigation, route }) {
   const alterarFoto = async () => {
     try {
       const resultado = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+        mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.7,
@@ -71,30 +81,46 @@ export default function PerfilScreen({ navigation, route }) {
 
       if (!resultado.canceled) {
         const uriFoto = resultado.assets[0].uri;
+
         setFoto(uriFoto);
         setCarregandoFoto(true);
 
-        const resposta = await fetch(`${API_URL}/auth/foto/${usuario.idUsuario}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ foto: uriFoto })
-        });
+        const resposta = await fetch(
+          `${API_URL}/auth/foto/${usuario.idUsuario}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ foto: uriFoto })
+          }
+        );
 
         const json = await resposta.json();
 
         if (!resposta.ok) {
-          throw new Error(json.message || "Erro ao salvar foto no servidor.");
+          throw new Error(
+            json.message || "Erro ao salvar foto no servidor."
+          );
         }
 
-        // Atualiza o estado local e o AsyncStorage com a nova foto vinculada ao usuário correto
-        const usuarioAtualizado = { ...usuario, foto: uriFoto };
-        setUsuario(usuarioAtualizado);
-        await AsyncStorage.setItem(SESSAO_KEY, JSON.stringify(usuarioAtualizado));
+        const usuarioAtualizado = {
+          ...usuario,
+          foto: uriFoto
+        };
 
+        setUsuario(usuarioAtualizado);
+
+        await AsyncStorage.setItem(
+          SESSAO_KEY,
+          JSON.stringify(usuarioAtualizado)
+        );
       }
     } catch (error) {
       console.log("Erro ao alterar foto:", error);
-      Alert.alert("Aviso", "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor.");
+
+      mostrarAviso(
+        "Aviso",
+        "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor."
+      );
     } finally {
       setCarregandoFoto(false);
     }
@@ -102,18 +128,24 @@ export default function PerfilScreen({ navigation, route }) {
 
   const salvarDadosPessoais = async () => {
     if (!novoNome.trim()) {
-      Alert.alert("Atenção", "O nome não pode ficar vazio.");
+      mostrarAviso("Atenção", "O nome não pode ficar vazio.");
       return;
     }
 
     try {
       setSalvandoDados(true);
 
-      const resposta = await fetch(`${API_URL}/auth/${usuario.idUsuario}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome: novoNome.trim(), matricula: novaMatricula.trim() })
-      });
+      const resposta = await fetch(
+        `${API_URL}/auth/${usuario.idUsuario}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nome: novoNome.trim(),
+            matricula: novaMatricula.trim()
+          })
+        }
+      );
 
       const json = await resposta.json();
 
@@ -128,13 +160,25 @@ export default function PerfilScreen({ navigation, route }) {
       };
 
       setUsuario(usuarioAtualizado);
-      await AsyncStorage.setItem(SESSAO_KEY, JSON.stringify(usuarioAtualizado));
 
-      Alert.alert("Sucesso", "Informações atualizadas com sucesso!");
+      await AsyncStorage.setItem(
+        SESSAO_KEY,
+        JSON.stringify(usuarioAtualizado)
+      );
+
+      mostrarAviso(
+        "Sucesso",
+        "Informações atualizadas com sucesso!"
+      );
+
       setModalEditarVisivel(false);
     } catch (error) {
       console.log("Erro ao atualizar dados:", error);
-      Alert.alert("Erro", error.message || "Não foi possível atualizar as informações.");
+
+      mostrarAviso(
+        "Erro",
+        error.message || "Não foi possível atualizar as informações."
+      );
     } finally {
       setSalvandoDados(false);
     }
@@ -142,28 +186,37 @@ export default function PerfilScreen({ navigation, route }) {
 
   const salvarNovaSenha = async () => {
     if (!senhaAtual || !novaSenha || !confirmarSenha) {
-      Alert.alert("Atenção", "Preencha todos os campos de senha.");
+      mostrarAviso("Atenção", "Preencha todos os campos de senha.");
       return;
     }
 
     if (novaSenha !== confirmarSenha) {
-      Alert.alert("Erro", "A nova senha e a confirmação não coincidem.");
+      mostrarAviso(
+        "Erro",
+        "A nova senha e a confirmação não coincidem."
+      );
       return;
     }
 
     if (novaSenha.length < 6) {
-      Alert.alert("Erro", "A nova senha deve ter pelo menos 6 caracteres.");
+      mostrarAviso(
+        "Erro",
+        "A nova senha deve ter pelo menos 6 caracteres."
+      );
       return;
     }
 
     try {
       setSalvandoSenha(true);
 
-      const resposta = await fetch(`${API_URL}/auth/senha/${usuario.idUsuario}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ senhaAtual, novaSenha })
-      });
+      const resposta = await fetch(
+        `${API_URL}/auth/senha/${usuario.idUsuario}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ senhaAtual, novaSenha })
+        }
+      );
 
       const json = await resposta.json();
 
@@ -171,48 +224,56 @@ export default function PerfilScreen({ navigation, route }) {
         throw new Error(json.message || "Senha atual incorreta.");
       }
 
-      Alert.alert("Sucesso", "Senha alterada com sucesso!");
       setModalSenhaVisivel(false);
+
       setSenhaAtual("");
       setNovaSenha("");
       setConfirmarSenha("");
+
+      mostrarAviso("Sucesso", "Senha alterada com sucesso!");
     } catch (error) {
       console.log("Erro ao alterar senha:", error);
-      Alert.alert("Erro", error.message || "Senha atual incorreta ou erro no servidor.");
+
+      mostrarAviso(
+        "Erro",
+        error.message || "Senha atual incorreta ou erro no servidor."
+      );
     } finally {
       setSalvandoSenha(false);
     }
   };
 
-  const sair = async () => {
-    Alert.alert(
-      "Fazer Logout",
-      "Deseja realmente sair da sua conta?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Sair",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await AsyncStorage.removeItem(SESSAO_KEY);
-              navigation.reset({
-                index: 0,
-                routes: [{ name: "LoginUsuario" }]
-              });
-            } catch (error) {
-              console.log("Erro ao fazer logout:", error);
-              Alert.alert("Erro", "Não foi possível encerrar a sessão.");
-            }
-          }
-        }
-      ]
-    );
+  const sair = () => {
+    setModalLogoutVisivel(true);
+  };
+
+  const confirmarSaida = async () => {
+    try {
+      await AsyncStorage.removeItem(SESSAO_KEY);
+
+      setModalLogoutVisivel(false);
+
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "LoginUsuario" }]
+      });
+    } catch (error) {
+      console.log("Erro ao fazer logout:", error);
+
+      setModalLogoutVisivel(false);
+
+      mostrarAviso(
+        "Erro",
+        "Não foi possível encerrar a sessão."
+      );
+    }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={["top", "left", "right"]}
+    >
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -229,56 +290,89 @@ export default function PerfilScreen({ navigation, route }) {
         <View style={styles.espaco} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.conteudo} showsVerticalScrollIndicator={false}>
-
+      <ScrollView
+        contentContainerStyle={styles.conteudo}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.fotoContainer}>
-          <Pressable onPress={alterarFoto} style={styles.avatarWrapper} disabled={carregandoFoto}>
+          <Pressable
+            onPress={alterarFoto}
+            style={styles.avatarWrapper}
+            disabled={carregandoFoto}
+          >
             {carregandoFoto ? (
-              <View style={[styles.avatarPlaceholder, { opacity: 0.8 }]}>
+              <View
+                style={[
+                  styles.avatarPlaceholder,
+                  { opacity: 0.8 }
+                ]}
+              >
                 <ActivityIndicator color="#FFF" size="small" />
               </View>
             ) : foto ? (
-              <Image source={{ uri: foto }} style={styles.avatar} />
+              <Image
+                source={{ uri: foto }}
+                style={styles.avatar}
+              />
             ) : (
               <View style={styles.avatarPlaceholder}>
                 <Text style={styles.avatarPlaceholderText}>
-                  {usuario.nome ? usuario.nome.charAt(0).toUpperCase() : "U"}
+                  {usuario.nome
+                    ? usuario.nome.charAt(0).toUpperCase()
+                    : "U"}
                 </Text>
               </View>
             )}
+
             <View style={styles.badgeCamera}>
               <Text style={styles.badgeCameraText}>📷</Text>
             </View>
           </Pressable>
-          <Text style={styles.alterarFotoTexto}>Toque para alterar a foto</Text>
+
+          <Text style={styles.alterarFotoTexto}>
+            Toque para alterar a foto
+          </Text>
         </View>
 
-        {/* INFORMAÇÕES DO USUÁRIO */}
         <View style={styles.infoCard}>
           <View style={styles.infoLinha}>
             <Text style={styles.infoRotulo}>Nome</Text>
-            <Text style={styles.infoValor}>{usuario.nome || "Não informado"}</Text>
+            <Text style={styles.infoValor}>
+              {usuario.nome || "Não informado"}
+            </Text>
           </View>
 
           <View style={styles.divisor} />
 
           <View style={styles.infoLinha}>
             <Text style={styles.infoRotulo}>E-mail</Text>
-            <Text style={styles.infoValor}>{usuario.email || "Não informado"}</Text>
+            <Text style={styles.infoValor}>
+              {usuario.email || "Não informado"}
+            </Text>
           </View>
 
           <View style={styles.divisor} />
 
           <View style={styles.infoLinha}>
             <Text style={styles.infoRotulo}>Matrícula</Text>
-            <Text style={styles.infoValor}>{usuario.matricula || "Não informada"}</Text>
+            <Text style={styles.infoValor}>
+              {usuario.matricula || "Não informada"}
+            </Text>
           </View>
 
           <View style={styles.divisor} />
 
           <View style={styles.infoLinha}>
             <Text style={styles.infoRotulo}>Tipo de Acesso</Text>
-            <Text style={[styles.infoValor, { textTransform: "capitalize", color: "#007A33" }]}>
+            <Text
+              style={[
+                styles.infoValor,
+                {
+                  textTransform: "capitalize",
+                  color: "#007A33"
+                }
+              ]}
+            >
               {usuario.tipoUsuario || "Usuário"}
             </Text>
           </View>
@@ -292,27 +386,31 @@ export default function PerfilScreen({ navigation, route }) {
             setModalEditarVisivel(true);
           }}
         >
-          <Text style={styles.txtEditarPerfil}>Editar Informações</Text>
+          <Text style={styles.txtEditarPerfil}>
+            Editar Informações
+          </Text>
         </Pressable>
 
-        {/* BOTÃO EDITAR SENHA */}
         <Pressable
           style={styles.btnEditarSenha}
           onPress={() => setModalSenhaVisivel(true)}
         >
-          <Text style={styles.txtEditarSenha}>Alterar Senha</Text>
+          <Text style={styles.txtEditarSenha}>
+            Alterar Senha
+          </Text>
         </Pressable>
 
-        {/* BOTÃO LOGOUT NO FINAL */}
         <Pressable
           style={styles.btnLogout}
           onPress={sair}
         >
-          <Text style={styles.txtLogout}>Fazer Logout</Text>
+          <Text style={styles.txtLogout}>
+            Fazer Logout
+          </Text>
         </Pressable>
-
       </ScrollView>
 
+      {/* MODAL DE EDITAR INFORMAÇÕES */}
       <Modal
         visible={modalEditarVisivel}
         transparent
@@ -321,9 +419,14 @@ export default function PerfilScreen({ navigation, route }) {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Editar Informações</Text>
+            <Text style={styles.modalTitle}>
+              Editar Informações
+            </Text>
 
-            <Text style={styles.inputLabel}>Nome Completo</Text>
+            <Text style={styles.inputLabel}>
+              Nome Completo
+            </Text>
+
             <TextInput
               style={styles.input}
               placeholder="Seu nome"
@@ -332,7 +435,10 @@ export default function PerfilScreen({ navigation, route }) {
               onChangeText={setNovoNome}
             />
 
-            <Text style={styles.inputLabel}>Matrícula</Text>
+            <Text style={styles.inputLabel}>
+              Matrícula
+            </Text>
+
             <TextInput
               style={styles.input}
               placeholder="Sua matrícula"
@@ -341,26 +447,36 @@ export default function PerfilScreen({ navigation, route }) {
               onChangeText={setNovaMatricula}
             />
 
-            <Pressable 
-              style={[styles.saveBtn, salvandoDados && { opacity: 0.7 }]} 
+            <Pressable
+              style={[
+                styles.saveBtn,
+                salvandoDados && { opacity: 0.7 }
+              ]}
               onPress={salvarDadosPessoais}
               disabled={salvandoDados}
             >
               {salvandoDados ? (
                 <ActivityIndicator color="#FFF" />
               ) : (
-                <Text style={styles.saveText}>Salvar Alterações</Text>
+                <Text style={styles.saveText}>
+                  Salvar Alterações
+                </Text>
               )}
             </Pressable>
 
-            <Pressable onPress={() => setModalEditarVisivel(false)} style={styles.cancelButtonTouch}>
-              <Text style={styles.cancelModal}>Cancelar</Text>
+            <Pressable
+              onPress={() => setModalEditarVisivel(false)}
+              style={styles.cancelButtonTouch}
+            >
+              <Text style={styles.cancelModal}>
+                Cancelar
+              </Text>
             </Pressable>
           </View>
         </View>
       </Modal>
 
-      {/* MODAL DE EDITAR SENHA */}
+      {/* MODAL DE ALTERAR SENHA */}
       <Modal
         visible={modalSenhaVisivel}
         transparent
@@ -369,7 +485,9 @@ export default function PerfilScreen({ navigation, route }) {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Alterar Senha</Text>
+            <Text style={styles.modalTitle}>
+              Alterar Senha
+            </Text>
 
             <TextInput
               style={styles.input}
@@ -398,25 +516,101 @@ export default function PerfilScreen({ navigation, route }) {
               onChangeText={setConfirmarSenha}
             />
 
-            <Pressable 
-              style={[styles.saveBtn, salvandoSenha && { opacity: 0.7 }]} 
+            <Pressable
+              style={[
+                styles.saveBtn,
+                salvandoSenha && { opacity: 0.7 }
+              ]}
               onPress={salvarNovaSenha}
               disabled={salvandoSenha}
             >
               {salvandoSenha ? (
                 <ActivityIndicator color="#FFF" />
               ) : (
-                <Text style={styles.saveText}>Salvar Nova Senha</Text>
+                <Text style={styles.saveText}>
+                  Salvar Nova Senha
+                </Text>
               )}
             </Pressable>
 
-            <Pressable onPress={() => setModalSenhaVisivel(false)} style={styles.cancelButtonTouch}>
-              <Text style={styles.cancelModal}>Cancelar</Text>
+            <Pressable
+              onPress={() => setModalSenhaVisivel(false)}
+              style={styles.cancelButtonTouch}
+            >
+              <Text style={styles.cancelModal}>
+                Cancelar
+              </Text>
             </Pressable>
           </View>
         </View>
       </Modal>
 
+      {/* CONFIRMAÇÃO DE LOGOUT */}
+      <Modal
+        visible={modalLogoutVisivel}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalLogoutVisivel(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>
+              Fazer Logout
+            </Text>
+
+            <Text style={styles.confirmacaoTexto}>
+              Deseja realmente sair da sua conta?
+            </Text>
+
+            <Pressable
+              style={styles.logoutConfirmBtn}
+              onPress={confirmarSaida}
+            >
+              <Text style={styles.saveText}>
+                Sair da conta
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setModalLogoutVisivel(false)}
+              style={styles.cancelButtonTouch}
+            >
+              <Text style={styles.cancelModal}>
+                Cancelar
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL DE AVISOS */}
+      <Modal
+        visible={!!aviso}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAviso(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>
+              {aviso?.titulo}
+            </Text>
+
+            <Text style={styles.confirmacaoTexto}>
+              {aviso?.mensagem}
+            </Text>
+
+            <Pressable
+              style={styles.saveBtn}
+              onPress={() => setAviso(null)}
+            >
+              <Text style={styles.saveText}>
+                Entendi
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -469,8 +663,11 @@ const styles = StyleSheet.create({
 
   conteudo: {
     flexGrow: 1,
+    width: "100%",
+    maxWidth: 620,
+    alignSelf: "center",
     backgroundColor: "#CCFCE4",
-    padding: 20,
+    padding: Platform.OS === "web" ? 16 : 20,
     alignItems: "center"
   },
 
@@ -625,6 +822,24 @@ const styles = StyleSheet.create({
     color: "#FFF",
     fontWeight: "bold",
     fontSize: 16
+  },
+
+  confirmacaoTexto: {
+    fontSize: 16,
+    lineHeight: 23,
+    color: "#444",
+    textAlign: "center",
+    marginBottom: 14
+  },
+
+  logoutConfirmBtn: {
+    backgroundColor: "#E53935",
+    padding: 13,
+    borderRadius: 10,
+    alignItems: "center",
+    marginTop: 5,
+    minHeight: 48,
+    justifyContent: "center"
   },
 
   modalOverlay: {
