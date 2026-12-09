@@ -1093,8 +1093,10 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    padding: 30,
-    paddingBottom: 60
+    padding: 24,
+    paddingBottom: 60,
+    width: "100%",
+    boxSizing: "border-box"
   },
 
   label: {
@@ -1125,6 +1127,8 @@ const styles = StyleSheet.create({
 
   webInputContainer: {
     width: "100%",
+    minWidth: 0,
+    flex: 1,
     marginBottom: 8
   },
 
@@ -1136,13 +1140,21 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF",
     boxSizing: "border-box",
     width: "100%",
+    minWidth: 0,
+    maxWidth: "100%",
     minHeight: 48,
+    flexShrink: 1,
+    display: "block",
+    appearance: "none",
+    WebkitAppearance: "none",
     fontSize: 16,
     color: "#333"
   },
 
   horariosContainer: {
+    width: "100%",
     flexDirection: "row",
+    alignItems: "stretch",
     gap: 12,
     marginBottom: 5
   },
