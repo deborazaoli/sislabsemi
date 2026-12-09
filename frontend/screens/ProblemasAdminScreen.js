@@ -21,7 +21,6 @@ export default function ProblemasAdminScreen({ navigation }) {
   const [carregando, setCarregando] = useState(true);
   const [atualizandoRecurso, setAtualizandoRecurso] = useState(false);
 
-  // Estados para o modal de alteração de status
   const [modalVisivel, setModalVisivel] = useState(false);
   const [problemaSelecionado, setProblemaSelecionado] = useState(null);
 
@@ -278,10 +277,9 @@ export default function ProblemasAdminScreen({ navigation }) {
         >
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
-              <Text style={styles.modalTitulo}>Gerenciar Relato e Recurso</Text>
+              <Text style={styles.modalTitulo}>Gerenciar Relato</Text>
               {problemaSelecionado && (
                 <Text style={styles.modalSubtitulo}>
-                  {problemaSelecionado.tipoRecurso}:{" "}
                   {problemaSelecionado.nomeRecurso}
                 </Text>
               )}
@@ -290,7 +288,7 @@ export default function ProblemasAdminScreen({ navigation }) {
                 <View style={styles.recursoBox}>
                   <View style={styles.recursoStatusLinha}>
                     <Text style={styles.recursoBoxTitulo}>
-                      Disponibilidade do Recurso
+                      Status
                     </Text>
                     <View
                       style={[
