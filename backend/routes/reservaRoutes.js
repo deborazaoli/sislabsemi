@@ -475,167 +475,46 @@ router.put("/cancelar/:id", (req, res) => {
   );
 });
 
-router.put("/:id", (req, res) => {
-  const {
-    reservaData,
-    horaRetirada,
-    horaDevolucao
-  } = req.body;
+router.put("/:id", async (req, res) => {
+  const { id } = req.params;
+  const { reservaData, horaRetirada, horaDevolucao, idRecurso } = req.body;
 
-  if (
-    !reservaData ||
-    !horaRetirada ||
-    !horaDevolucao
-  ) {
+  if (!reservaData || !horaRetirada || !horaDevolucao || !idRecurso) {
     return res.status(400).json({
-      message:
-        "Informe a data e os horários da reserva."
+      message: "Informe a data, horário de início, horário de fim e o recurso."
     });
   }
 
-  const validacao = validarDataEHorario(
-    reservaData,
-    horaRetirada,
-    horaDevolucao
-  );
+  try {
+    // Verifica se já existe outra reserva ativa no mesmo recurso e horário
+    const [conflitos] = await db.promise().query(
+      `SELECT idReserva FROM reserva
+       WHERE idRecurso = ?
+         AND reservaData = ?
+         AND statusReserva = 'ativa'
+         AND idReserva != ?
+         AND (? < horaDevolucao AND ? > horaRetirada)`,
+      [idRecurso, reservaData, id, horaRetirada, horaDevolucao]
+    );
 
-  if (!validacao.valido) {
-    return res.status(400).json({
-      message: validacao.message
-    });
-  }
-
-  const idReserva = req.params.id;
-
-  const sqlReserva = `
-    SELECT
-      idReserva,
-      idRecurso,
-      statusReserva
-    FROM reserva
-    WHERE idReserva = ?
-  `;
-
-  db.query(
-    sqlReserva,
-    [idReserva],
-    (err, reservas) => {
-      if (err) {
-        console.log(
-          "Erro ao buscar reserva:",
-          err
-        );
-
-        return res.status(500).json({
-          message: "Erro ao buscar a reserva."
-        });
-      }
-
-      if (reservas.length === 0) {
-        return res.status(404).json({
-          message: "Reserva não encontrada."
-        });
-      }
-
-      const reserva = reservas[0];
-
-      if (reserva.statusReserva !== "ativa") {
-        return res.status(400).json({
-          message:
-            "Somente reservas ativas podem ser editadas."
-        });
-      }
-
-      const sqlConflito = `
-        SELECT idReserva
-        FROM reserva
-        WHERE
-          idRecurso = ?
-          AND reservaData = ?
-          AND statusReserva = 'ativa'
-          AND idReserva <> ?
-          AND (
-            ? < horaDevolucao
-            AND ? > horaRetirada
-          )
-      `;
-
-      db.query(
-        sqlConflito,
-        [
-          reserva.idRecurso,
-          reservaData,
-          idReserva,
-          horaRetirada,
-          horaDevolucao
-        ],
-        (err, conflito) => {
-          if (err) {
-            console.log(
-              "Erro ao verificar conflito na edição:",
-              err
-            );
-
-            return res.status(500).json({
-              message:
-                "Erro ao verificar disponibilidade do recurso."
-            });
-          }
-
-          if (conflito.length > 0) {
-            return res.status(409).json({
-              message:
-                "Já existe uma reserva para este recurso nesse horário."
-            });
-          }
-
-          const sql = `
-            UPDATE reserva
-            SET
-              reservaData = ?,
-              horaRetirada = ?,
-              horaDevolucao = ?
-            WHERE idReserva = ?
-          `;
-
-          db.query(
-            sql,
-            [
-              reservaData,
-              horaRetirada,
-              horaDevolucao,
-              idReserva
-            ],
-            (err, result) => {
-              if (err) {
-                console.log(
-                  "Erro ao atualizar reserva:",
-                  err
-                );
-
-                return res.status(500).json({
-                  message:
-                    "Erro ao atualizar a reserva."
-                });
-              }
-
-              if (result.affectedRows === 0) {
-                return res.status(404).json({
-                  message:
-                    "Reserva não encontrada."
-                });
-              }
-
-              res.json({
-                message:
-                  "Reserva atualizada com sucesso."
-              });
-            }
-          );
-        }
-      );
+    if (conflitos.length > 0) {
+      return res.status(409).json({
+        message: "Esse recurso já está reservado nesse dia e horário."
+      });
     }
-  );
+
+    await db.promise().query(
+      `UPDATE reserva
+       SET reservaData = ?, horaRetirada = ?, horaDevolucao = ?, idRecurso = ?
+       WHERE idReserva = ?`,
+      [reservaData, horaRetirada, horaDevolucao, idRecurso, id]
+    );
+
+    res.json({ ok: true, message: "Reserva atualizada com sucesso!" });
+  } catch (error) {
+    console.error("Erro ao atualizar reserva:", error);
+    res.status(500).json({ message: "Erro ao atualizar reserva." });
+  }
 });
 
 module.exports = router;

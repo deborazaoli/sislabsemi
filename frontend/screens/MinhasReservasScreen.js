@@ -8,13 +8,106 @@ import {
   Pressable,
   Image,
   TextInput,
-  Modal
+  Modal,
+  Platform,
+  ScrollView,
+  ActivityIndicator
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
-
 import { useFocusEffect } from "@react-navigation/native";
+import DateTimePicker from "@react-native-community/datetimepicker";
+
 import API_URL, { apiFetch } from "../services/api";
+
+const formatTime = (date) => {
+  const h = String(date.getHours()).padStart(2, "0");
+  const m = String(date.getMinutes()).padStart(2, "0");
+  return `${h}:${m}:00`;
+};
+
+const formatTimeCurto = (date) => {
+  if (!date) return "";
+  const h = String(date.getHours()).padStart(2, "0");
+  const m = String(date.getMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
+};
+
+const formatDate = (date) => {
+  const ano = date.getFullYear();
+  const mes = String(date.getMonth() + 1).padStart(2, "0");
+  const dia = String(date.getDate()).padStart(2, "0");
+  return `${ano}-${mes}-${dia}`;
+};
+
+const dataSemHora = (date) => {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+};
+
+const obterMinutosDoDia = (date) => {
+  return date.getHours() * 60 + date.getMinutes();
+};
+
+const parseDataReserva = (valorData) => {
+  if (!valorData) return new Date();
+  const texto = String(valorData).trim();
+
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(texto)) {
+    const [dia, mes, ano] = texto.split("/").map(Number);
+    return new Date(ano, mes - 1, dia);
+  }
+
+  const limpo = texto.split("T")[0];
+  const partes = limpo.split("-");
+  if (partes.length === 3 && partes[0].length === 4) {
+    const [ano, mes, dia] = partes.map(Number);
+    return new Date(ano, mes - 1, dia);
+  }
+
+  const parsed = new Date(texto);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+};
+
+const parseHoraReserva = (valorHora) => {
+  const base = new Date();
+  base.setSeconds(0);
+  base.setMilliseconds(0);
+
+  if (!valorHora) return base;
+
+  const partes = String(valorHora).trim().split(":");
+  if (partes.length >= 2) {
+    const h = Number(partes[0]);
+    const m = Number(partes[1]);
+    if (!Number.isNaN(h) && !Number.isNaN(m)) {
+      base.setHours(h, m, 0, 0);
+    }
+  }
+
+  return base;
+};
+
+const mapearTipoInicial = (item) => {
+  const bruto = String(
+    item?.tipoRecurso ??
+      item?.categoriaRecurso ??
+      item?.tipo ??
+      item?.categoria ??
+      ""
+  ).toLowerCase();
+
+  if (bruto.includes("laborat")) return "Laboratório";
+  if (bruto.includes("equip")) return "Equipamento";
+  if (bruto.includes("sala")) return "Sala";
+
+  const nome = String(
+    item?.nomeRecurso ?? item?.recursoNome ?? item?.nome ?? ""
+  ).toLowerCase();
+
+  if (nome.includes("laborat")) return "Laboratório";
+  if (nome.includes("equip")) return "Equipamento";
+  return "Sala";
+};
 
 export default function MinhasReservasScreen({ navigation, route }) {
   const [reservas, setReservas] = useState([]);
@@ -22,10 +115,29 @@ export default function MinhasReservasScreen({ navigation, route }) {
 
   const filtros = ["Geral", "Salas", "Laboratórios", "Equipamentos"];
 
+  // Estado da reserva em edição
   const [editando, setEditando] = useState(null);
-  const [novaData, setNovaData] = useState("");
-  const [novaHoraInicio, setNovaHoraInicio] = useState("");
-  const [novaHoraFim, setNovaHoraFim] = useState("");
+  const [dataEdicao, setDataEdicao] = useState(new Date());
+  const [horaInicioEdicao, setHoraInicioEdicao] = useState(new Date());
+  const [horaFimEdicao, setHoraFimEdicao] = useState(new Date());
+
+  // Estados temporários para seletores de horário
+  const [tempHoraInicio, setTempHoraInicio] = useState(new Date());
+  const [tempHoraFim, setTempHoraFim] = useState(new Date());
+
+  const [showDate, setShowDate] = useState(false);
+  const [showInicio, setShowInicio] = useState(false);
+  const [showFim, setShowFim] = useState(false);
+
+  // Tipo e recurso na edição
+  const [tipoEdicao, setTipoEdicao] = useState("Sala");
+  const [recursoEdicao, setRecursoEdicao] = useState("");
+  const [listaRecursos, setListaRecursos] = useState([]);
+  const [buscaRecurso, setBuscaRecurso] = useState("");
+  const [tipoAberto, setTipoAberto] = useState(false);
+  const [recursoAberto, setRecursoAberto] = useState(false);
+  const [carregandoRecursos, setCarregandoRecursos] = useState(false);
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
 
   const [alerta, setAlerta] = useState({
     visivel: false,
@@ -39,7 +151,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
   const usuario = route?.params?.usuario;
   const idUsuario = usuario?.idUsuario;
 
-  // Exibir a data da reserva no formato brasileiro (DD/MM/AAAA).
   const formatarData = (data) => {
     if (!data) return "";
 
@@ -60,7 +171,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     return dataSemHorario;
   };
 
-  // Exibir apenas hora e minuto (ex: 14:30 a partir de 14:30:00)
   const formatarHora = (hora) => {
     if (!hora) return "";
     const partes = String(hora).trim().split(":");
@@ -70,7 +180,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     return hora;
   };
 
-  // Verificar se a data da reserva já passou em relação a hoje
   const dataJaPassou = (dataReserva) => {
     if (!dataReserva) return false;
 
@@ -101,7 +210,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     return dReserva < hoje;
   };
 
-  // Obter o status real (considerando se já passou da data)
   const getStatusReal = (item) => {
     if (item.statusReserva === "ativa" && dataJaPassou(item.reservaData)) {
       return "finalizada";
@@ -109,7 +217,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     return item.statusReserva;
   };
 
-  // Obter o nome do recurso reservado
   const getNomeRecurso = (item) => {
     return (
       item.nomeRecurso ??
@@ -121,17 +228,16 @@ export default function MinhasReservasScreen({ navigation, route }) {
     );
   };
 
-  // Identificar categoria do recurso
   const getCategoriaReserva = (item) => {
     const categoria = String(
       item.tipoRecurso ??
-      item.categoriaRecurso ??
-      item.tipo ??
-      item.categoria ??
-      item.tipoReserva ??
-      item.recursoTipo ??
-      item.nomeTipoRecurso ??
-      ""
+        item.categoriaRecurso ??
+        item.tipo ??
+        item.categoria ??
+        item.tipoReserva ??
+        item.recursoTipo ??
+        item.nomeTipoRecurso ??
+        ""
     ).toLowerCase();
 
     if (categoria.includes("laborat")) return "Laboratórios";
@@ -147,15 +253,11 @@ export default function MinhasReservasScreen({ navigation, route }) {
     return "Outros";
   };
 
-  // Filtrar reservas
   const reservasFiltradas =
     filtro === "Geral"
       ? reservas
-      : reservas.filter(
-          item => getCategoriaReserva(item) === filtro
-        );
+      : reservas.filter((item) => getCategoriaReserva(item) === filtro);
 
-  // Mostrar alerta personalizado
   const mostrarAlerta = (titulo, mensagem, tipo = "normal") => {
     setAlerta({
       visivel: true,
@@ -165,7 +267,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     });
   };
 
-  // Fechar alerta
   const fecharAlerta = () => {
     setAlerta({
       visivel: false,
@@ -175,7 +276,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     });
   };
 
-  // Cor do status
   const getStatusColor = (status) => {
     switch (status) {
       case "ativa":
@@ -189,7 +289,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     }
   };
 
-  // Texto do status
   const getStatusText = (status) => {
     switch (status) {
       case "ativa":
@@ -203,7 +302,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     }
   };
 
-  // Carregar reservas do usuário
   const carregar = () => {
     if (!idUsuario) {
       console.log("ID do usuário não encontrado.");
@@ -211,15 +309,14 @@ export default function MinhasReservasScreen({ navigation, route }) {
     }
 
     apiFetch(`${API_URL}/reservas/usuario/${idUsuario}`)
-      .then(res => {
+      .then((res) => {
         if (!res.ok) {
           throw new Error("Não foi possível carregar as reservas.");
         }
-
         return res.json();
       })
       .then(setReservas)
-      .catch(err => {
+      .catch((err) => {
         console.log("Erro ao carregar reservas:", err);
       });
   };
@@ -230,7 +327,446 @@ export default function MinhasReservasScreen({ navigation, route }) {
     }, [idUsuario])
   );
 
-  // Solicitar cancelamento
+  // Busca recursos disponíveis para o dia, horário e tipo escolhidos na edição
+  const buscarRecursosEdicao = async ({
+    tipoSelecionado = tipoEdicao,
+    dataSelecionada = dataEdicao,
+    inicioSelecionado = horaInicioEdicao,
+    fimSelecionado = horaFimEdicao,
+    recursoAtualId = null,
+    reservaItem = editando
+  } = {}) => {
+    if (!tipoSelecionado || !inicioSelecionado || !fimSelecionado) {
+      setListaRecursos([]);
+      setRecursoEdicao("");
+      return;
+    }
+
+    const hoje = dataSemHora(new Date());
+    const dataConsulta = dataSemHora(dataSelecionada);
+
+    if (dataConsulta < hoje) {
+      setListaRecursos([]);
+      setRecursoEdicao("");
+      return;
+    }
+
+    const minInicio = obterMinutosDoDia(inicioSelecionado);
+    const minFim = obterMinutosDoDia(fimSelecionado);
+
+    if (minFim <= minInicio || minFim - minInicio < 30) {
+      setListaRecursos([]);
+      setRecursoEdicao("");
+      return;
+    }
+
+    try {
+      setCarregandoRecursos(true);
+
+      const url =
+        `${API_URL}/recursos/disponiveis` +
+        `?tipo=${encodeURIComponent(tipoSelecionado)}` +
+        `&data=${encodeURIComponent(formatDate(dataSelecionada))}` +
+        `&horaRetirada=${encodeURIComponent(formatTime(inicioSelecionado))}` +
+        `&horaDevolucao=${encodeURIComponent(formatTime(fimSelecionado))}`;
+
+      const res = await apiFetch(url);
+      const json = await res.json();
+
+      if (!res.ok) {
+        throw new Error(json.message || "Não foi possível carregar os recursos.");
+      }
+
+      let recursos = Array.isArray(json) ? json : json.recursos || [];
+
+      // Se a reserva editada já ocupava esse recurso no mesmo dia/horário, mantém na lista
+      const mesmoDiaOriginal =
+        reservaItem &&
+        formatDate(dataSelecionada) ===
+          formatDate(parseDataReserva(reservaItem.reservaData));
+      const mesmoHorarioOriginal =
+        reservaItem &&
+        formatTime(inicioSelecionado) ===
+          formatTime(parseHoraReserva(reservaItem.horaRetirada)) &&
+        formatTime(fimSelecionado) ===
+          formatTime(parseHoraReserva(reservaItem.horaDevolucao));
+
+      if (
+        reservaItem?.idRecurso &&
+        mesmoDiaOriginal &&
+        mesmoHorarioOriginal &&
+        mapearTipoInicial(reservaItem) === tipoSelecionado &&
+        !recursos.some((r) => String(r.idRecurso) === String(reservaItem.idRecurso))
+      ) {
+        recursos = [
+          {
+            idRecurso: reservaItem.idRecurso,
+            nome: getNomeRecurso(reservaItem),
+            localizacao: reservaItem.localizacao || ""
+          },
+          ...recursos
+        ];
+      }
+
+      setListaRecursos(recursos);
+
+      const alvoId = recursoAtualId ?? recursoEdicao;
+      if (alvoId && recursos.some((r) => String(r.idRecurso) === String(alvoId))) {
+        setRecursoEdicao(String(alvoId));
+      } else {
+        setRecursoEdicao("");
+      }
+    } catch (error) {
+      console.log("Erro ao buscar recursos na edição:", error);
+      setListaRecursos([]);
+      setRecursoEdicao("");
+    } finally {
+      setCarregandoRecursos(false);
+    }
+  };
+
+  const abrirModalEdicao = (item) => {
+    const dataIni = parseDataReserva(item.reservaData);
+    const hIni = parseHoraReserva(item.horaRetirada);
+    const hFim = parseHoraReserva(item.horaDevolucao);
+    const tipoIni = mapearTipoInicial(item);
+    const idRecIni = item.idRecurso ? String(item.idRecurso) : "";
+
+    setEditando(item);
+    setDataEdicao(dataIni);
+    setHoraInicioEdicao(hIni);
+    setHoraFimEdicao(hFim);
+    setTempHoraInicio(hIni);
+    setTempHoraFim(hFim);
+    setTipoEdicao(tipoIni);
+    setRecursoEdicao(idRecIni);
+    setBuscaRecurso("");
+    setTipoAberto(false);
+    setRecursoAberto(false);
+    setShowDate(false);
+    setShowInicio(false);
+    setShowFim(false);
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoIni,
+      dataSelecionada: dataIni,
+      inicioSelecionado: hIni,
+      fimSelecionado: hFim,
+      recursoAtualId: idRecIni,
+      reservaItem: item
+    });
+  };
+
+  const fecharModalEdicao = () => {
+    setEditando(null);
+    setTipoAberto(false);
+    setRecursoAberto(false);
+    setShowDate(false);
+    setShowInicio(false);
+    setShowFim(false);
+  };
+
+  const selecionarTipoEdicao = (novoTipo) => {
+    setTipoEdicao(novoTipo);
+    setRecursoEdicao("");
+    setBuscaRecurso("");
+    setTipoAberto(false);
+    setRecursoAberto(false);
+
+    buscarRecursosEdicao({
+      tipoSelecionado: novoTipo,
+      dataSelecionada: dataEdicao,
+      inicioSelecionado: horaInicioEdicao,
+      fimSelecionado: horaFimEdicao,
+      recursoAtualId: ""
+    });
+  };
+
+  const nomeRecursoSelecionado = () => {
+    if (!recursoEdicao) return "Selecione o recurso";
+    const encontrado = listaRecursos.find(
+      (r) => String(r.idRecurso) === String(recursoEdicao)
+    );
+    if (encontrado) {
+      return encontrado.localizacao
+        ? `${encontrado.nome} (${encontrado.localizacao})`
+        : encontrado.nome;
+    }
+    return getNomeRecurso(editando);
+  };
+
+  const recursosFiltrados = listaRecursos.filter((item) => {
+    const termo = buscaRecurso.toLowerCase();
+    return (
+      String(item.nome || "").toLowerCase().includes(termo) ||
+      String(item.localizacao || "").toLowerCase().includes(termo)
+    );
+  });
+
+  // --- CONTROLES DE DATA ---
+  const alterarDataEdicao = (event, selectedDate) => {
+    if (Platform.OS === "android") {
+      setShowDate(false);
+      if (event.type !== "set" || !selectedDate) return;
+    }
+
+    if (selectedDate) {
+      setDataEdicao(selectedDate);
+      setRecursoEdicao("");
+      setRecursoAberto(false);
+
+      buscarRecursosEdicao({
+        tipoSelecionado: tipoEdicao,
+        dataSelecionada: selectedDate,
+        inicioSelecionado: horaInicioEdicao,
+        fimSelecionado: horaFimEdicao,
+        recursoAtualId: ""
+      });
+    }
+  };
+
+  // --- CONTROLES DE HORA INÍCIO ---
+  const abrirSeletorInicio = () => {
+    setTempHoraInicio(horaInicioEdicao || new Date());
+    setShowInicio(true);
+  };
+
+  const confirmarHoraInicio = (horaEscolhida) => {
+    setShowInicio(false);
+    setHoraInicioEdicao(horaEscolhida);
+    setRecursoEdicao("");
+    setRecursoAberto(false);
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoEdicao,
+      dataSelecionada: dataEdicao,
+      inicioSelecionado: horaEscolhida,
+      fimSelecionado: horaFimEdicao,
+      recursoAtualId: ""
+    });
+  };
+
+  const aoMudarHoraInicio = (event, selectedTime) => {
+    if (Platform.OS === "android") {
+      if (event.type === "set" && selectedTime) {
+        confirmarHoraInicio(selectedTime);
+      } else if (event.type === "dismissed") {
+        setShowInicio(false);
+      }
+    } else if (selectedTime) {
+      setTempHoraInicio(selectedTime);
+    }
+  };
+
+  // --- CONTROLES DE HORA FIM ---
+  const abrirSeletorFim = () => {
+    setTempHoraFim(horaFimEdicao || horaInicioEdicao || new Date());
+    setShowFim(true);
+  };
+
+  const confirmarHoraFim = (horaEscolhida) => {
+    setShowFim(false);
+    setHoraFimEdicao(horaEscolhida);
+    setRecursoEdicao("");
+    setRecursoAberto(false);
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoEdicao,
+      dataSelecionada: dataEdicao,
+      inicioSelecionado: horaInicioEdicao,
+      fimSelecionado: horaEscolhida,
+      recursoAtualId: ""
+    });
+  };
+
+  const aoMudarHoraFim = (event, selectedTime) => {
+    if (Platform.OS === "android") {
+      if (event.type === "set" && selectedTime) {
+        confirmarHoraFim(selectedTime);
+      } else if (event.type === "dismissed") {
+        setShowFim(false);
+      }
+    } else if (selectedTime) {
+      setTempHoraFim(selectedTime);
+    }
+  };
+
+  // --- CONTROLES WEB ---
+  const criarHoraWeb = (valor) => {
+    const [hora, minuto] = valor.split(":").map(Number);
+    const novaHora = new Date(dataEdicao);
+    novaHora.setHours(hora, minuto, 0, 0);
+    return novaHora;
+  };
+
+  const atualizarDataWeb = (event) => {
+    const valor = event.target.value;
+    if (!valor) return;
+    const [ano, mes, dia] = valor.split("-").map(Number);
+    const novaData = new Date(ano, mes - 1, dia);
+    setDataEdicao(novaData);
+    setRecursoEdicao("");
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoEdicao,
+      dataSelecionada: novaData,
+      inicioSelecionado: horaInicioEdicao,
+      fimSelecionado: horaFimEdicao,
+      recursoAtualId: ""
+    });
+  };
+
+  const atualizarHoraInicioWeb = (event) => {
+    const valor = event.target.value;
+    if (!valor) return;
+    const novaHora = criarHoraWeb(valor);
+    setHoraInicioEdicao(novaHora);
+    setRecursoEdicao("");
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoEdicao,
+      dataSelecionada: dataEdicao,
+      inicioSelecionado: novaHora,
+      fimSelecionado: horaFimEdicao,
+      recursoAtualId: ""
+    });
+  };
+
+  const atualizarHoraFimWeb = (event) => {
+    const valor = event.target.value;
+    if (!valor) return;
+    const novaHora = criarHoraWeb(valor);
+    setHoraFimEdicao(novaHora);
+    setRecursoEdicao("");
+
+    buscarRecursosEdicao({
+      tipoSelecionado: tipoEdicao,
+      dataSelecionada: dataEdicao,
+      inicioSelecionado: horaInicioEdicao,
+      fimSelecionado: novaHora,
+      recursoAtualId: ""
+    });
+  };
+
+  const validarEdicao = () => {
+    const agora = new Date();
+    const hoje = dataSemHora(agora);
+    const dataSel = dataSemHora(dataEdicao);
+
+    if (dataSel < hoje) {
+      mostrarAlerta(
+        "Data inválida",
+        "Não é possível agendar ou editar para uma data passada.",
+        "erro"
+      );
+      return false;
+    }
+
+    const minInicio = obterMinutosDoDia(horaInicioEdicao);
+    const minFim = obterMinutosDoDia(horaFimEdicao);
+
+    if (
+      dataSel.getTime() === hoje.getTime() &&
+      minInicio < obterMinutosDoDia(agora)
+    ) {
+      mostrarAlerta(
+        "Horário inválido",
+        "A hora de início já passou. Escolha o horário atual ou um horário futuro.",
+        "erro"
+      );
+      return false;
+    }
+
+    if (minFim <= minInicio) {
+      mostrarAlerta(
+        "Horário inválido",
+        "A hora de fim deve ser depois da hora de início.",
+        "erro"
+      );
+      return false;
+    }
+
+    if (minFim - minInicio < 30) {
+      mostrarAlerta(
+        "Duração inválida",
+        "A reserva deve ter duração mínima de 30 minutos.",
+        "erro"
+      );
+      return false;
+    }
+
+    if (!recursoEdicao) {
+      mostrarAlerta(
+        "Recurso obrigatório",
+        "Selecione um recurso disponível para esse dia e horário.",
+        "erro"
+      );
+      return false;
+    }
+
+    return true;
+  };
+
+  const salvarEdicao = async () => {
+    if (!editando || salvandoEdicao) return;
+    if (!validarEdicao()) return;
+
+    try {
+      setSalvandoEdicao(true);
+
+      const resposta = await apiFetch(
+        `${API_URL}/reservas/${editando.idReserva}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            reservaData: formatDate(dataEdicao),
+            horaRetirada: formatTime(horaInicioEdicao),
+            horaDevolucao: formatTime(horaFimEdicao),
+            idRecurso: recursoEdicao
+          })
+        }
+      );
+
+      const data = await resposta.json();
+
+      if (!resposta.ok) {
+        if (resposta.status === 409) {
+          setRecursoEdicao("");
+          await buscarRecursosEdicao({ recursoAtualId: "" });
+        }
+
+        mostrarAlerta(
+          "Erro",
+          data.message || "Não foi possível editar a reserva.",
+          "erro"
+        );
+        return;
+      }
+
+      fecharModalEdicao();
+      carregar();
+
+      mostrarAlerta(
+        "Sucesso",
+        "Reserva atualizada com sucesso.",
+        "sucesso"
+      );
+    } catch (error) {
+      console.log("Erro ao editar reserva:", error);
+
+      mostrarAlerta(
+        "Erro",
+        "Não foi possível conectar ao servidor.",
+        "erro"
+      );
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  };
+
   const cancelarReserva = (id) => {
     mostrarAlerta(
       "Cancelar reserva",
@@ -241,7 +777,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
     setAlertaIdReserva(id);
   };
 
-  // Confirmar cancelamento
   const confirmarCancelamento = async () => {
     const id = alertaIdReserva;
 
@@ -264,7 +799,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
           data.message || "Não foi possível cancelar a reserva.",
           "erro"
         );
-
         return;
       }
 
@@ -280,63 +814,14 @@ export default function MinhasReservasScreen({ navigation, route }) {
     }
   };
 
-  // Salvar edição
-  const salvarEdicao = async () => {
-    if (!editando) return;
-
-    try {
-      const resposta = await apiFetch(
-        `${API_URL}/reservas/${editando.idReserva}`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            reservaData: novaData,
-            horaRetirada: novaHoraInicio,
-            horaDevolucao: novaHoraFim
-          })
-        }
-      );
-
-      const data = await resposta.json();
-
-      if (!resposta.ok) {
-        mostrarAlerta(
-          "Erro",
-          data.message || "Não foi possível editar a reserva.",
-          "erro"
-        );
-
-        return;
-      }
-
-      setEditando(null);
-      carregar();
-
-      mostrarAlerta(
-        "Sucesso",
-        "Reserva atualizada com sucesso.",
-        "sucesso"
-      );
-    } catch (error) {
-      console.log("Erro ao editar reserva:", error);
-
-      mostrarAlerta(
-        "Erro",
-        "Não foi possível conectar ao servidor.",
-        "erro"
-      );
-    }
-  };
-
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       {/* HEADER */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
           <Image
             source={require("../assets/seta.png")}
             style={styles.backIcon}
@@ -351,14 +836,12 @@ export default function MinhasReservasScreen({ navigation, route }) {
       {/* CONTEÚDO */}
       <View style={styles.container}>
         <View style={styles.content}>
-
-
           {/* FILTROS */}
           <View style={styles.filterContainer}>
             <FlatList
               horizontal
               data={filtros}
-              keyExtractor={item => item}
+              keyExtractor={(item) => item}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.filterList}
               renderItem={({ item }) => (
@@ -387,8 +870,7 @@ export default function MinhasReservasScreen({ navigation, route }) {
                       <Text
                         style={[
                           styles.filterCountText,
-                          filtro === item &&
-                            styles.filterCountTextActive
+                          filtro === item && styles.filterCountTextActive
                         ]}
                       >
                         {reservas.length}
@@ -403,10 +885,9 @@ export default function MinhasReservasScreen({ navigation, route }) {
           {/* LISTA DE RESERVAS */}
           <FlatList
             data={reservasFiltradas}
-            keyExtractor={item => item.idReserva.toString()}
+            keyExtractor={(item) => item.idReserva.toString()}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 20 }}
-
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyTitle}>
@@ -422,7 +903,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
                 </Text>
               </View>
             }
-
             renderItem={({ item }) => {
               const statusReal = getStatusReal(item);
               const color = getStatusColor(statusReal);
@@ -430,13 +910,7 @@ export default function MinhasReservasScreen({ navigation, route }) {
               const jaPassou = dataJaPassou(item.reservaData);
 
               return (
-                <View
-                  style={[
-                    styles.card,
-                    { borderLeftColor: color }
-                  ]}
-                >
-                  {/* CATEGORIA E DATA */}
+                <View style={[styles.card, { borderLeftColor: color }]}>
                   <View style={styles.cardTop}>
                     <View style={styles.categoryBadge}>
                       <Text style={styles.categoryBadgeText}>
@@ -449,12 +923,11 @@ export default function MinhasReservasScreen({ navigation, route }) {
                     </Text>
                   </View>
 
-                  <Text style={styles.recursoNome}>
-                    {getNomeRecurso(item)}
-                  </Text>
+                  <Text style={styles.recursoNome}>{getNomeRecurso(item)}</Text>
 
                   <Text style={styles.text}>
-                    Horário: {formatarHora(item.horaRetirada)} às {formatarHora(item.horaDevolucao)}
+                    Horário: {formatarHora(item.horaRetirada)} às{" "}
+                    {formatarHora(item.horaDevolucao)}
                   </Text>
 
                   <Text style={styles.text}>
@@ -465,33 +938,17 @@ export default function MinhasReservasScreen({ navigation, route }) {
                     Status: {statusText}
                   </Text>
 
-                  {/* AÇÕES (Exibidas apenas se a reserva estiver ativa e a data não tiver passado) */}
                   {item.statusReserva === "ativa" && !jaPassou && (
                     <View style={styles.actions}>
-
-                      {/* EDITAR */}
-                      <Pressable
-                        onPress={() => {
-                          setEditando(item);
-                          setNovaData(item.reservaData);
-                          setNovaHoraInicio(item.horaRetirada);
-                          setNovaHoraFim(item.horaDevolucao);
-                        }}
-                      >
-                        <Text style={styles.actionText}>
-                          Editar
-                        </Text>
+                      <Pressable onPress={() => abrirModalEdicao(item)}>
+                        <Text style={styles.actionText}>Editar</Text>
                       </Pressable>
 
-                      {/* CANCELAR */}
                       <Pressable
                         onPress={() => cancelarReserva(item.idReserva)}
                       >
-                        <Text style={styles.cancelText}>
-                          Cancelar
-                        </Text>
+                        <Text style={styles.cancelText}>Cancelar</Text>
                       </Pressable>
-
                     </View>
                   )}
                 </View>
@@ -501,56 +958,360 @@ export default function MinhasReservasScreen({ navigation, route }) {
         </View>
       </View>
 
-      {/* MODAL DE EDIÇÃO */}
+      {/* MODAL DE EDIÇÃO NO ESTILO DE CRIAR RESERVA */}
       <Modal
         visible={!!editando}
         transparent
         animationType="fade"
-        onRequestClose={() => setEditando(null)}
+        onRequestClose={fecharModalEdicao}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>Editar Reserva</Text>
 
-            <Text style={styles.modalTitle}>
-              Editar Reserva
-            </Text>
-
-            <TextInput
-              placeholder="Data"
-              value={novaData}
-              onChangeText={setNovaData}
-              style={styles.input}
-            />
-
-            <TextInput
-              placeholder="Hora início"
-              value={novaHoraInicio}
-              onChangeText={setNovaHoraInicio}
-              style={styles.input}
-            />
-
-            <TextInput
-              placeholder="Hora fim"
-              value={novaHoraFim}
-              onChangeText={setNovaHoraFim}
-              style={styles.input}
-            />
-
-            <Pressable
-              style={styles.saveBtn}
-              onPress={salvarEdicao}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.saveText}>
-                Salvar
-              </Text>
-            </Pressable>
+              {/* DATA */}
+              <Text style={styles.fieldLabel}>Data da reserva</Text>
+              {Platform.OS === "web" ? (
+                <View style={styles.webInputContainer}>
+                  <input
+                    type="date"
+                    value={formatDate(dataEdicao)}
+                    min={formatDate(new Date())}
+                    onChange={atualizarDataWeb}
+                    style={styles.webInput}
+                  />
+                </View>
+              ) : (
+                <>
+                  <Pressable
+                    style={styles.pickerField}
+                    onPress={() => setShowDate(true)}
+                  >
+                    <Text style={styles.pickerFieldText}>
+                      {dataEdicao.toLocaleDateString("pt-BR")}
+                    </Text>
+                  </Pressable>
 
-            <Pressable onPress={() => setEditando(null)}>
-              <Text style={styles.cancelModal}>
-                Cancelar
-              </Text>
-            </Pressable>
+                  {showDate && Platform.OS === "android" && (
+                    <DateTimePicker
+                      value={dataEdicao}
+                      mode="date"
+                      display="default"
+                      minimumDate={new Date()}
+                      onChange={alterarDataEdicao}
+                    />
+                  )}
 
+                  {showDate && Platform.OS === "ios" && (
+                    <Modal transparent animationType="fade" visible={showDate}>
+                      <View style={styles.pickerModalOverlay}>
+                        <View style={styles.pickerModalCard}>
+                          <Text style={styles.pickerModalTitle}>
+                            Selecione a Data
+                          </Text>
+                          <DateTimePicker
+                            value={dataEdicao}
+                            mode="date"
+                            display="spinner"
+                            minimumDate={new Date()}
+                            onChange={alterarDataEdicao}
+                            textColor="#333"
+                          />
+                          <Pressable
+                            style={styles.pickerConfirmBtn}
+                            onPress={() => setShowDate(false)}
+                          >
+                            <Text style={styles.pickerConfirmText}>
+                              Confirmar
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    </Modal>
+                  )}
+                </>
+              )}
+
+              {/* HORÁRIOS INÍCIO E FIM */}
+              <View style={styles.horariosRow}>
+                <View style={styles.horarioCol}>
+                  <Text style={styles.fieldLabel}>Início</Text>
+                  {Platform.OS === "web" ? (
+                    <View style={styles.webInputContainer}>
+                      <input
+                        type="time"
+                        value={formatTimeCurto(horaInicioEdicao)}
+                        onChange={atualizarHoraInicioWeb}
+                        style={styles.webInput}
+                      />
+                    </View>
+                  ) : (
+                    <>
+                      <Pressable
+                        style={styles.pickerField}
+                        onPress={abrirSeletorInicio}
+                      >
+                        <Text style={styles.pickerFieldText}>
+                          {formatTimeCurto(horaInicioEdicao)}
+                        </Text>
+                      </Pressable>
+
+                      {showInicio && Platform.OS === "android" && (
+                        <DateTimePicker
+                          value={tempHoraInicio}
+                          mode="time"
+                          is24Hour={true}
+                          display="default"
+                          onChange={aoMudarHoraInicio}
+                        />
+                      )}
+
+                      {showInicio && Platform.OS === "ios" && (
+                        <Modal
+                          transparent
+                          animationType="fade"
+                          visible={showInicio}
+                        >
+                          <View style={styles.pickerModalOverlay}>
+                            <View style={styles.pickerModalCard}>
+                              <Text style={styles.pickerModalTitle}>
+                                Horário de Início
+                              </Text>
+                              <DateTimePicker
+                                value={tempHoraInicio}
+                                mode="time"
+                                is24Hour={true}
+                                display="spinner"
+                                onChange={aoMudarHoraInicio}
+                                textColor="#333"
+                              />
+                              <View style={styles.pickerActions}>
+                                <Pressable
+                                  style={styles.pickerCancelBtn}
+                                  onPress={() => setShowInicio(false)}
+                                >
+                                  <Text style={styles.pickerCancelText}>
+                                    Cancelar
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  style={styles.pickerConfirmBtn}
+                                  onPress={() =>
+                                    confirmarHoraInicio(tempHoraInicio)
+                                  }
+                                >
+                                  <Text style={styles.pickerConfirmText}>
+                                    Confirmar
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          </View>
+                        </Modal>
+                      )}
+                    </>
+                  )}
+                </View>
+
+                <View style={styles.horarioCol}>
+                  <Text style={styles.fieldLabel}>Fim</Text>
+                  {Platform.OS === "web" ? (
+                    <View style={styles.webInputContainer}>
+                      <input
+                        type="time"
+                        value={formatTimeCurto(horaFimEdicao)}
+                        onChange={atualizarHoraFimWeb}
+                        style={styles.webInput}
+                      />
+                    </View>
+                  ) : (
+                    <>
+                      <Pressable
+                        style={styles.pickerField}
+                        onPress={abrirSeletorFim}
+                      >
+                        <Text style={styles.pickerFieldText}>
+                          {formatTimeCurto(horaFimEdicao)}
+                        </Text>
+                      </Pressable>
+
+                      {showFim && Platform.OS === "android" && (
+                        <DateTimePicker
+                          value={tempHoraFim}
+                          mode="time"
+                          is24Hour={true}
+                          display="default"
+                          onChange={aoMudarHoraFim}
+                        />
+                      )}
+
+                      {showFim && Platform.OS === "ios" && (
+                        <Modal
+                          transparent
+                          animationType="fade"
+                          visible={showFim}
+                        >
+                          <View style={styles.pickerModalOverlay}>
+                            <View style={styles.pickerModalCard}>
+                              <Text style={styles.pickerModalTitle}>
+                                Horário de Fim
+                              </Text>
+                              <DateTimePicker
+                                value={tempHoraFim}
+                                mode="time"
+                                is24Hour={true}
+                                display="spinner"
+                                onChange={aoMudarHoraFim}
+                                textColor="#333"
+                              />
+                              <View style={styles.pickerActions}>
+                                <Pressable
+                                  style={styles.pickerCancelBtn}
+                                  onPress={() => setShowFim(false)}
+                                >
+                                  <Text style={styles.pickerCancelText}>
+                                    Cancelar
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  style={styles.pickerConfirmBtn}
+                                  onPress={() =>
+                                    confirmarHoraFim(tempHoraFim)
+                                  }
+                                >
+                                  <Text style={styles.pickerConfirmText}>
+                                    Confirmar
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          </View>
+                        </Modal>
+                      )}
+                    </>
+                  )}
+                </View>
+              </View>
+
+              {/* TIPO DE RECURSO (SALA / LABORATÓRIO / EQUIPAMENTO) */}
+              <Text style={styles.fieldLabel}>Tipo de recurso</Text>
+              <View style={styles.dropdownWrap}>
+                <Pressable
+                  style={styles.dropdownBtn}
+                  onPress={() => {
+                    setTipoAberto(!tipoAberto);
+                    setRecursoAberto(false);
+                  }}
+                >
+                  <Text style={styles.dropdownBtnText}>{tipoEdicao}</Text>
+                  <Text style={styles.dropdownArrow}>
+                    {tipoAberto ? "▲" : "▼"}
+                  </Text>
+                </Pressable>
+
+                {tipoAberto && (
+                  <View style={styles.dropdownMenu}>
+                    {["Sala", "Laboratório", "Equipamento"].map((tipo) => (
+                      <Pressable
+                        key={tipo}
+                        style={styles.dropdownOption}
+                        onPress={() => selecionarTipoEdicao(tipo)}
+                      >
+                        <Text style={styles.dropdownOptionText}>{tipo}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              {/* RECURSO DISPONÍVEL */}
+              <Text style={styles.fieldLabel}>Recurso</Text>
+              <View style={styles.dropdownWrap}>
+                <Pressable
+                  style={styles.dropdownBtn}
+                  onPress={() => {
+                    setRecursoAberto(!recursoAberto);
+                    setTipoAberto(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.dropdownBtnText,
+                      !recursoEdicao && styles.placeholderText
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {carregandoRecursos
+                      ? "Buscando disponíveis..."
+                      : nomeRecursoSelecionado()}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>
+                    {recursoAberto ? "▲" : "▼"}
+                  </Text>
+                </Pressable>
+
+                {recursoAberto && (
+                  <View style={styles.dropdownMenu}>
+                    <View style={styles.searchBox}>
+                      <TextInput
+                        style={styles.searchInput}
+                        placeholder="Pesquisar nome ou local..."
+                        placeholderTextColor="#888"
+                        value={buscaRecurso}
+                        onChangeText={setBuscaRecurso}
+                      />
+                    </View>
+
+                    {carregandoRecursos ? (
+                      <View style={styles.dropdownEmpty}>
+                        <ActivityIndicator size="small" color="#007A33" />
+                      </View>
+                    ) : recursosFiltrados.length > 0 ? (
+                      recursosFiltrados.map((rec) => (
+                        <Pressable
+                          key={rec.idRecurso}
+                          style={styles.dropdownOption}
+                          onPress={() => {
+                            setRecursoEdicao(String(rec.idRecurso));
+                            setRecursoAberto(false);
+                          }}
+                        >
+                          <Text style={styles.dropdownOptionText}>
+                            {rec.nome}{" "}
+                            {rec.localizacao ? `(${rec.localizacao})` : ""}
+                          </Text>
+                        </Pressable>
+                      ))
+                    ) : (
+                      <View style={styles.dropdownEmpty}>
+                        <Text style={styles.dropdownEmptyText}>
+                          Nenhum recurso disponível nesse horário.
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+
+              {/* AÇÕES DO MODAL */}
+              <Pressable
+                style={[styles.saveBtn, salvandoEdicao && { opacity: 0.7 }]}
+                onPress={salvarEdicao}
+                disabled={salvandoEdicao}
+              >
+                <Text style={styles.saveText}>
+                  {salvandoEdicao ? "Salvando..." : "Salvar alterações"}
+                </Text>
+              </Pressable>
+
+              <Pressable onPress={fecharModalEdicao}>
+                <Text style={styles.cancelModal}>Cancelar</Text>
+              </Pressable>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -564,7 +1325,6 @@ export default function MinhasReservasScreen({ navigation, route }) {
       >
         <View style={styles.alertOverlay}>
           <View style={styles.alertBox}>
-
             <Text
               style={[
                 styles.alertTitle,
@@ -575,13 +1335,10 @@ export default function MinhasReservasScreen({ navigation, route }) {
               {alerta.titulo}
             </Text>
 
-            <Text style={styles.alertMessage}>
-              {alerta.mensagem}
-            </Text>
+            <Text style={styles.alertMessage}>{alerta.mensagem}</Text>
 
             {alerta.tipo === "confirmacao" ? (
               <View style={styles.alertActions}>
-
                 <Pressable
                   style={styles.alertNoButton}
                   onPress={() => {
@@ -589,36 +1346,27 @@ export default function MinhasReservasScreen({ navigation, route }) {
                     setAlertaIdReserva(null);
                   }}
                 >
-                  <Text style={styles.alertNoText}>
-                    Não
-                  </Text>
+                  <Text style={styles.alertNoText}>Não</Text>
                 </Pressable>
 
                 <Pressable
                   style={styles.alertYesButton}
                   onPress={confirmarCancelamento}
                 >
-                  <Text style={styles.alertYesText}>
-                    Sim
-                  </Text>
+                  <Text style={styles.alertYesText}>Sim</Text>
                 </Pressable>
-
               </View>
             ) : (
               <Pressable
                 style={styles.alertOkButton}
                 onPress={fecharAlerta}
               >
-                <Text style={styles.alertOkText}>
-                  OK
-                </Text>
+                <Text style={styles.alertOkText}>OK</Text>
               </Pressable>
             )}
-
           </View>
         </View>
       </Modal>
-
     </SafeAreaView>
   );
 }
@@ -645,12 +1393,12 @@ const styles = StyleSheet.create({
     shadowColor: "#000",
     shadowOpacity: 0.1,
     shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 2,
+    shadowRadius: 2
   },
 
   backButton: {
     padding: 5,
-    zIndex: 2,
+    zIndex: 2
   },
 
   logo: {
@@ -662,7 +1410,7 @@ const styles = StyleSheet.create({
   },
 
   headerRightPlaceholder: {
-    width: 38,
+    width: 38
   },
 
   backIcon: {
@@ -675,10 +1423,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 18,
     paddingTop: 22
-  },
-
-  titleContainer: {
-    marginBottom: 18
   },
 
   filterContainer: {
@@ -718,7 +1462,8 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "700"
   },
-    filterCount: {
+
+  filterCount: {
     marginLeft: 7,
     minWidth: 20,
     height: 20,
@@ -862,50 +1607,240 @@ const styles = StyleSheet.create({
 
   modalOverlay: {
     flex: 1,
-    backgroundColor: "#000000AA",
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
     justifyContent: "center",
-    padding: 20
+    padding: 18
   },
 
   modalBox: {
-    backgroundColor: "#FFFFFF",
-    padding: 22,
-    borderRadius: 16
+    backgroundColor: "#CCFCE4",
+    padding: 20,
+    borderRadius: 18,
+    maxHeight: "90%",
+    borderWidth: 1,
+    borderColor: "#A6E8C5"
   },
 
   modalTitle: {
     fontSize: 20,
     fontWeight: "bold",
     color: "#007A33",
-    marginBottom: 15
+    marginBottom: 14,
+    textAlign: "center"
   },
 
-  input: {
+  fieldLabel: {
+    fontWeight: "bold",
+    fontSize: 13,
+    color: "#1F3527",
+    marginBottom: 6,
+    marginTop: 4
+  },
+
+  pickerField: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    minHeight: 46,
+    justifyContent: "center",
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: "#B8D9C4",
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 11,
-    backgroundColor: "#FAFFFC"
+    borderColor: "#CBEAD8"
+  },
+
+  pickerFieldText: {
+    fontSize: 15,
+    color: "#222"
+  },
+
+  placeholderText: {
+    color: "#888"
+  },
+
+  webInputContainer: {
+    width: "100%",
+    marginBottom: 10
+  },
+
+  webInput: {
+    padding: 11,
+    borderRadius: 12,
+    border: "1px solid #CBEAD8",
+    backgroundColor: "#FFFFFF",
+    boxSizing: "border-box",
+    width: "100%",
+    minHeight: 46,
+    fontSize: 15,
+    color: "#222"
+  },
+
+  horariosRow: {
+    flexDirection: "row",
+    gap: 10
+  },
+
+  horarioCol: {
+    flex: 1,
+    minWidth: 0
+  },
+
+  dropdownWrap: {
+    marginBottom: 12
+  },
+
+  dropdownBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CBEAD8",
+    minHeight: 48,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between"
+  },
+
+  dropdownBtnText: {
+    fontSize: 15,
+    color: "#222",
+    flex: 1,
+    marginRight: 8
+  },
+
+  dropdownArrow: {
+    fontSize: 13,
+    color: "#007A33",
+    fontWeight: "bold"
+  },
+
+  dropdownMenu: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CBEAD8",
+    marginTop: 6,
+    overflow: "hidden"
+  },
+
+  searchBox: {
+    padding: 8,
+    backgroundColor: "#F7FFFA",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E6F2EB"
+  },
+
+  searchInput: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBEAD8",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 36,
+    fontSize: 14,
+    color: "#222"
+  },
+
+  dropdownOption: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F0F6F2"
+  },
+
+  dropdownOptionText: {
+    fontSize: 14,
+    color: "#222"
+  },
+
+  dropdownEmpty: {
+    padding: 14,
+    alignItems: "center"
+  },
+
+  dropdownEmptyText: {
+    fontSize: 13,
+    color: "#666",
+    textAlign: "center"
   },
 
   saveBtn: {
     backgroundColor: "#007A33",
-    padding: 13,
-    borderRadius: 10,
-    alignItems: "center"
+    padding: 14,
+    borderRadius: 24,
+    alignItems: "center",
+    marginTop: 10
   },
 
   saveText: {
     color: "#FFFFFF",
-    fontWeight: "bold"
+    fontWeight: "bold",
+    fontSize: 15
   },
 
   cancelModal: {
     marginTop: 12,
+    marginBottom: 4,
     color: "#E53935",
     textAlign: "center",
-    fontWeight: "bold"
+    fontWeight: "bold",
+    fontSize: 15
+  },
+
+  pickerModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 24
+  },
+
+  pickerModalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center"
+  },
+
+  pickerModalTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#007A33",
+    marginBottom: 10
+  },
+
+  pickerActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 15,
+    width: "100%"
+  },
+
+  pickerCancelBtn: {
+    flex: 1,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E53935",
+    alignItems: "center"
+  },
+
+  pickerCancelText: {
+    color: "#E53935",
+    fontWeight: "bold",
+    fontSize: 15
+  },
+
+  pickerConfirmBtn: {
+    flex: 1,
+    backgroundColor: "#007A33",
+    padding: 12,
+    borderRadius: 12,
+    alignItems: "center"
+  },
+
+  pickerConfirmText: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+    fontSize: 15
   },
 
   alertOverlay: {
