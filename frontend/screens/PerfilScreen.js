@@ -19,6 +19,7 @@ import * as ImagePicker from "expo-image-picker";
 
 import { SESSAO_KEY } from "./LoginUsuarioScreen";
 import API_URL from "../services/api";
+import { uploadImagemCloudinary } from "../services/cloudinary";
 
 export default function PerfilScreen({ navigation, route }) {
   const [usuario, setUsuario] = useState(route?.params?.usuario || {});
@@ -58,6 +59,8 @@ export default function PerfilScreen({ navigation, route }) {
 
               if (usuarioObj.foto) {
                 setFoto(usuarioObj.foto);
+              } else {
+                setFoto(null);
               }
             }
           }
@@ -79,18 +82,19 @@ export default function PerfilScreen({ navigation, route }) {
         quality: 0.7,
       });
 
-      if (!resultado.canceled) {
-        const uriFoto = resultado.assets[0].uri;
-
-        setFoto(uriFoto);
+      if (!resultado.canceled && resultado.assets?.[0]) {
         setCarregandoFoto(true);
 
+        // 1. Envia para o Cloudinary e obtém a URL permanente (https://...)
+        const urlCloudinary = await uploadImagemCloudinary(resultado.assets[0]);
+
+        // 2. Salva a URL permanente no backend (MySQL)
         const resposta = await fetch(
           `${API_URL}/auth/foto/${usuario.idUsuario}`,
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ foto: uriFoto })
+            body: JSON.stringify({ foto: urlCloudinary })
           }
         );
 
@@ -102,9 +106,12 @@ export default function PerfilScreen({ navigation, route }) {
           );
         }
 
+        // 3. Atualiza estado e sessão local com a URL do Cloudinary
+        setFoto(urlCloudinary);
+
         const usuarioAtualizado = {
           ...usuario,
-          foto: uriFoto
+          foto: urlCloudinary
         };
 
         setUsuario(usuarioAtualizado);
@@ -113,13 +120,15 @@ export default function PerfilScreen({ navigation, route }) {
           SESSAO_KEY,
           JSON.stringify(usuarioAtualizado)
         );
+
+        mostrarAviso("Sucesso", "Foto de perfil atualizada com sucesso!");
       }
     } catch (error) {
       console.log("Erro ao alterar foto:", error);
 
       mostrarAviso(
-        "Aviso",
-        "A foto foi alterada localmente, mas houve um erro ao sincronizar com o servidor."
+        "Erro",
+        error.message || "Não foi possível enviar ou salvar a foto de perfil."
       );
     } finally {
       setCarregandoFoto(false);
@@ -313,6 +322,7 @@ export default function PerfilScreen({ navigation, route }) {
               <Image
                 source={{ uri: foto }}
                 style={styles.avatar}
+                onError={() => setFoto(null)}
               />
             ) : (
               <View style={styles.avatarPlaceholder}>
